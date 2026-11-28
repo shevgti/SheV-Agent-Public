@@ -774,7 +774,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         }
         val backend = bonsaiBackend
         if (backend == null) {
-            mutableState.update { it.copy(error = "Bonsai не загружена в память. Нажми «Запустить Bonsai» в настройках.") }
+            mutableState.update { it.copy(error = "Bonsai не загружена в память. Нажми «Запустить Bonsai» в карточке основного интеллекта.") }
             return
         }
         mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + "Вы: $message") }
