@@ -416,14 +416,6 @@ fun LocalModelPanel(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
-            TextButton(
-                onClick = {
-                    val transcript = state.messages.joinToString("\n\n") { it }
-                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MegaAgent — весь чат", transcript))
-                },
-                enabled = state.messages.isNotEmpty()
-            ) { Text("Копировать всё") }
             Box {
                 IconButton(onClick = { showAppMenu = true }) {
                     Text("☰", style = MaterialTheme.typography.titleLarge)
