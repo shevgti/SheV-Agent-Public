@@ -12,7 +12,6 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.zip.ZipInputStream
 
 /** Secure, resumable installer for the pinned Bonsai GGUF and Android ARM64 runtime. */
 class BonsaiInstallManager(context: Context) {
@@ -20,9 +19,6 @@ class BonsaiInstallManager(context: Context) {
     private val model = File(root, MODEL_FILE)
     private val modelPart = File(root, "$MODEL_FILE.part")
     private val modelMarker = File(root, "model.sha256")
-    private val runtimeDir = File(root, "runtime")
-    private val runtimeZip = File(root, "runtime.zip.part")
-    private val runtimeSha = File(root, "runtime.zip.sha256.part")
 
     data class Progress(val stage: String, val downloaded: Long, val total: Long?) {
         val fraction: Float? get() = total?.takeIf { it > 0L }?.let {
@@ -31,7 +27,7 @@ class BonsaiInstallManager(context: Context) {
     }
 
     fun installedModelFile(): File = model
-    fun installedRuntimeLibDirectory(): File = File(runtimeDir, "lib")
+    fun installedRuntimeLibDirectory(): File = File(context.applicationContext.applicationInfo.nativeLibraryDir)
 
     suspend fun isModelInstalled() = withContext(Dispatchers.IO) {
         model.isFile && model.length() in MIN_MODEL_BYTES..MAX_MODEL_BYTES &&
@@ -39,10 +35,15 @@ class BonsaiInstallManager(context: Context) {
     }
 
     suspend fun isRuntimeInstalled() = withContext(Dispatchers.IO) {
-        File(runtimeDir, "lib/libllama.so").isFile &&
-            File(runtimeDir, "lib/libbonsai_jni.so").isFile &&
-            File(runtimeDir, "lib/libc++_shared.so").isFile &&
-            File(runtimeDir, "BUILD-METADATA.txt").isFile
+        Build.SUPPORTED_ABIS.any { it == "arm64-v8a" } &&
+            listOf(
+                "libc++_shared.so",
+                "libggml-base.so",
+                "libggml-cpu.so",
+                "libggml.so",
+                "libllama.so",
+                "libbonsai_jni.so"
+            ).all { File(installedRuntimeLibDirectory(), it).isFile }
     }
 
     suspend fun installModel(onProgress: (Progress) -> Unit = {}): File = withContext(Dispatchers.IO) {
@@ -63,72 +64,17 @@ class BonsaiInstallManager(context: Context) {
         model
     }
 
+    /** The native inference engine ships inside the APK; only the GGUF is downloaded. */
     suspend fun installRuntime(onProgress: (Progress) -> Unit = {}): File = withContext(Dispatchers.IO) {
-        require(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }) { "Bonsai runtime сейчас поддерживает только Android ARM64." }
-        root.mkdirs()
-        if (isRuntimeInstalled()) return@withContext runtimeDir
-        requireFreeSpace(RUNTIME_REQUIRED_SPACE_BYTES)
-        val base = "https://github.com/shevgti/SheV-Agent-Public/releases/download/$RUNTIME_TAG"
-        var expected = runtimeSha.takeIf { it.isFile }?.readText()
-            ?.trim()?.substringBefore(' ')?.lowercase().orEmpty()
-        if (!expected.matches(Regex("[0-9a-f]{64}"))) {
-            runtimeSha.delete()
-            download("$base/$RUNTIME_SHA_FILE", runtimeSha, 4096L, "Проверка движка", onProgress)
-            expected = runtimeSha.readText().trim().substringBefore(' ').lowercase()
+        require(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }) {
+            "Встроенный Bonsai runtime поддерживает только Android ARM64."
         }
-        val cachedArchiveVerified = runtimeZip.isFile && sha256(runtimeZip) == expected
-        if (!cachedArchiveVerified) {
-            download("$base/$RUNTIME_ZIP", runtimeZip, MAX_RUNTIME_ZIP_BYTES, "Движок", onProgress)
+        val libraryDirectory = installedRuntimeLibDirectory()
+        check(isRuntimeInstalled()) {
+            "Встроенный ARM64-движок Bonsai отсутствует в APK. Установи корректную сборку MegaAgent."
         }
-        if (!expected.matches(Regex("[0-9a-f]{64}")) || sha256(runtimeZip) != expected) {
-            runtimeZip.delete()
-            runtimeSha.delete()
-            error("SHA-256 архива движка не совпал с опубликованной контрольной суммой; архив удалён.")
-        }
-        val staging = File(root, "runtime.installing")
-        staging.deleteRecursively()
-        check(staging.mkdirs()) { "Не удалось подготовить установку движка." }
-        try {
-            ZipInputStream(runtimeZip.inputStream().buffered()).use { zip ->
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val entry = zip.nextEntry ?: break
-                    val relative = entry.name.replace('\\', '/')
-                    require(!relative.startsWith("/") && relative.split('/').none { it == ".." }) { "Архив содержит небезопасный путь." }
-                    if (relative == "." || relative == "./") {
-                        require(entry.isDirectory) { "Архив содержит недопустимый корневой файл." }
-                        zip.closeEntry()
-                        continue
-                    }
-                    val output = File(staging, relative).canonicalFile
-                    require(output.path.startsWith(staging.canonicalPath + File.separator)) { "Архив выходит за каталог установки." }
-                    if (entry.isDirectory) output.mkdirs() else {
-                        output.parentFile?.mkdirs()
-                        val destination = output.outputStream().buffered()
-                        try {
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val count = zip.read(buffer)
-                                if (count < 0) break
-                                destination.write(buffer, 0, count)
-                            }
-                            destination.flush()
-                        } finally { destination.close() }
-                    }
-                    zip.closeEntry()
-                }
-            }
-            check(File(staging, "lib/libllama.so").isFile) { "В архиве отсутствует libllama.so." }
-            check(File(staging, "BUILD-METADATA.txt").isFile) { "В архиве отсутствуют метаданные сборки." }
-            runtimeDir.deleteRecursively()
-            check(staging.renameTo(runtimeDir)) { "Не удалось активировать runtime." }
-        } catch (failure: Throwable) {
-            staging.deleteRecursively()
-            throw failure
-        }
-        runtimeZip.delete()
-        runtimeSha.delete()
-        runtimeDir
+        onProgress(Progress("Встроенный ARM64-движок проверен", 1L, 1L))
+        libraryDirectory
     }
 
     private suspend fun download(url: String, partial: File, maxBytes: Long, stage: String, onProgress: (Progress) -> Unit) {
@@ -220,11 +166,6 @@ class BonsaiInstallManager(context: Context) {
         const val MODEL_URL = "https://huggingface.co/$MODEL_REPOSITORY/resolve/$MODEL_REVISION/$MODEL_FILE"
         const val MIN_MODEL_BYTES = 2_400_000_000L
         const val MAX_MODEL_BYTES = 2_800_000_000L
-        const val RUNTIME_TAG = "bonsai-android-arm64-latest"
-        const val RUNTIME_ZIP = "bonsai-llama-android-arm64.zip"
-        const val RUNTIME_SHA_FILE = "bonsai-llama-android-arm64.zip.sha256"
-        const val MAX_RUNTIME_ZIP_BYTES = 500_000_000L
-        const val RUNTIME_REQUIRED_SPACE_BYTES = 1_000_000_000L
         const val STORAGE_RESERVE_BYTES = 512_000_000L
     }
 }
