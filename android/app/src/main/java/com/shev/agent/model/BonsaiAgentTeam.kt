@@ -43,6 +43,20 @@ internal class BonsaiAgentTeam(
         // Conservative character budgets keep prompts below the native 2,048-token context window.
         val boundedRequest = request.takeLast(1_000)
         val boundedSkills = verifiedSkillContext.take(350)
+
+        // Ordinary conversation must not go through the structured tool-call planner.
+        // That planner forces JSON output and adds latency even when no tool is needed.
+        if (!requiresTeam(currentMessage) && !requiresTool(currentMessage)) {
+            val directPrompt = buildString {
+                append("Это обычный диалог, не задача для субагентов. ")
+                append("Ответь сразу естественным русским текстом, кратко и по существу. ")
+                append("Не выводи JSON, не перечисляй инструменты и не запускай субагентов.\n")
+                append("Контекст беседы и сообщение пользователя:\n")
+                append(boundedRequest)
+            }
+            return backend.generate(directPrompt, 128).trim()
+        }
+
         val activeRoles = if (requiresTeam(currentMessage) && !isSimpleDeviceRequest(currentMessage)) roles else listOf(
             Role("Координатор", "Ответь на запрос напрямую; используй инструмент, если без него нельзя достоверно ответить.", setOf(
                 AgentCapability.ANALYZE_DATA, AgentCapability.READ_LOCAL_DATA,
@@ -150,6 +164,16 @@ internal class BonsaiAgentTeam(
 
     private fun systemPrompt(request: String) =
         "Ты — локальный ИИ-агент MegaAgent на Bonsai с реальными host-инструментами. Не представляйся беспомощной языковой моделью и не отправляй пользователя выполнять доступные тебе поисковые действия вручную. Для поиска в интернете используй зарегистрированный web search; для локальных файлов и устройства — инструменты из каталога. Если подходящего инструмента нет, честно назови ограничение. Android-разрешения не безграничны и не обходятся. Всегда отвечай по-русски. Запрос: $request"
+
+    private fun requiresTool(request: String): Boolean {
+        val text = request.lowercase()
+        return listOf(
+            "найди", "поищи", "проверь", "открой", "скачай", "загрузи",
+            "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
+            "в интернете", "в сети", "погода", "курс валют", "забронируй",
+            "отправь", "создай файл", "измени файл", "установи приложение"
+        ).any { it in text }
+    }
 
     private fun isSimpleDeviceRequest(request: String): Boolean {
         val text = request.lowercase()
