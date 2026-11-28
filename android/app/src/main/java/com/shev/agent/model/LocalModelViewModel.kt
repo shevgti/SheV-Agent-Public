@@ -2207,7 +2207,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         AgentToolResult(false, "Включи службу MegaAgent в Android → Специальные возможности.", "ACCESSIBILITY_DISABLED")
                     } else {
                         val visible = com.shev.agent.device.MegaAgentAccessibilityService.snapshot(120)
-                        AgentToolResult(true, visible.joinToString("\\n").take(12_000))
+                        AgentToolResult(true, visible.joinToString("\n").take(12_000))
                     }
                 },
                 SheVAgentAdkTools.READ_WORKSPACE_FILE_ID to AgentTool { input ->
