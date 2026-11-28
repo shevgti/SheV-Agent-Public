@@ -1,5 +1,5 @@
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -19,7 +19,7 @@ require(configuredVersionCode > 0) {
 // The ARM64 inference engine is part of the APK. Only the multi-gigabyte GGUF
 // weights are downloaded by the user after installation.
 val bonsaiRuntimeJniDir = layout.buildDirectory.dir("generated/bonsaiRuntimeJni")
-val prepareBonsaiRuntime by tasks.registering {
+val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
     val outputDirectory = bonsaiRuntimeJniDir.get().asFile
     outputs.dir(outputDirectory)
     doLast {
@@ -29,7 +29,7 @@ val prepareBonsaiRuntime by tasks.registering {
         val archive = layout.buildDirectory.file("downloads/$archiveName").get().asFile
         archive.parentFile.mkdirs()
         if (!archive.isFile) {
-            val url = URL("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName")
+            val url = URI("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName").toURL()
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 30_000
                 readTimeout = 120_000
@@ -133,7 +133,7 @@ android {
     }
 }
 
-android.sourceSets.getByName("main").jniLibs.directories.add(bonsaiRuntimeJniDir.get().asFile)
+android.sourceSets.getByName("main").jniLibs.directories.add(bonsaiRuntimeJniDir.get().asFile.absolutePath)
 tasks.named("preBuild").configure { dependsOn(prepareBonsaiRuntime) }
 
 dependencies {
