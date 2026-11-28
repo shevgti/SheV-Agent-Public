@@ -133,7 +133,7 @@ android {
     }
 }
 
-android.sourceSets.getByName("main").jniLibs.srcDir(bonsaiRuntimeJniDir)
+android.sourceSets.getByName("main").jniLibs.directories.add(bonsaiRuntimeJniDir.get().asFile)
 tasks.named("preBuild").configure { dependsOn(prepareBonsaiRuntime) }
 
 dependencies {
