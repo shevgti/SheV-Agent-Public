@@ -440,31 +440,36 @@ fun LocalModelPanel(
         }
 
 
-        if (!state.ready && !state.useOmniRoute && !state.useOpenAI && !state.useDeepSeek && !state.useGemini && !state.useOpenRouter && !state.useCodex) {
+        if (!state.bonsaiReady) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (state.verified) "Модель готова к запуску" else "Подключим интеллект SheV", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Локальная модель работает на телефоне. Для удалённой модели открой настройки подключения.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (state.progress != null) {
-                        LinearProgressIndicator(progress = { state.progress ?: 0f }, modifier = Modifier.fillMaxWidth())
-                        Text("Подготовка модели: ${((state.progress ?: 0f) * 100).toInt()}%")
-                        TextButton(onClick = viewModel::cancelDownload) { Text("Отменить") }
-                    } else if (state.busy && !state.verified) {
-                        CircularProgressIndicator()
-                        Text("Проверяю модель…")
-                    } else if (!state.verified) {
-                        Button(onClick = viewModel::download, modifier = Modifier.fillMaxWidth()) { Text("Скачать модель · 2,58 ГБ") }
-                        OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Выбрать файл модели") }
+                    Text("Основной интеллект · Bonsai 9B", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        when {
+                            state.bonsaiModelInstalled && state.bonsaiRuntimeInstalled -> "Файлы Bonsai проверены. Осталось запустить модель в памяти."
+                            state.bonsaiModelInstalled -> "Файл модели уже установлен; устанавливается ARM64-движок."
+                            else -> "Установи Bonsai один раз. Другие языковые модели для работы MegaAgent не нужны."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (state.bonsaiProgress != null) {
+                        LinearProgressIndicator(progress = { state.bonsaiProgress ?: 0f }, modifier = Modifier.fillMaxWidth())
+                        Text(state.bonsaiStage ?: "Установка Bonsai")
+                        TextButton(onClick = viewModel::cancelBonsaiInstall) { Text("Отменить") }
+                    } else if (!state.bonsaiModelInstalled || !state.bonsaiRuntimeInstalled) {
+                        Button(onClick = viewModel::installBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                            Text("Скачать и установить Bonsai 9B")
+                        }
                     } else {
-                        Button(onClick = viewModel::launchAgent, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (state.busy) "Запускаю…" else "Запустить MegaAgent")
+                        Button(onClick = viewModel::launchBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (state.busy) "Запускаю Bonsai…" else "Запустить Bonsai")
                         }
                     }
-                    Text(state.deviceSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
