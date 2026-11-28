@@ -2084,6 +2084,15 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = SheVAgentAdkTools.INSPECT_VISIBLE_SCREEN_ID,
+                    title = "Просмотр видимого экрана телефона",
+                    description = "Читает только видимый текст текущего экрана через включённую пользователем службу Accessibility",
+                    capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
+                    inputSchema = ToolInputSchema(emptyList())
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = SheVAgentAdkTools.READ_WORKSPACE_FILE_ID,
                     title = "Чтение файла рабочей папки",
                     description = "Читает текстовый файл только внутри выбранной SAF-папки",
@@ -2191,6 +2200,14 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             entries.joinToString("\n") { "${if (it.isDirectory) "[ПАПКА]" else "[ФАЙЛ]"} ${it.name} | ${it.mimeType} | ${it.uri}" })
                     } catch (failure: Exception) {
                         AgentToolResult(false, failure.message ?: "Не удалось просмотреть папку.", "WORKSPACE_LIST_FAILED")
+                    }
+                },
+                SheVAgentAdkTools.INSPECT_VISIBLE_SCREEN_ID to AgentTool { _ ->
+                    if (!com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
+                        AgentToolResult(false, "Включи службу MegaAgent в Android → Специальные возможности.", "ACCESSIBILITY_DISABLED")
+                    } else {
+                        val visible = com.shev.agent.device.MegaAgentAccessibilityService.snapshot(120)
+                        AgentToolResult(true, visible.joinToString("\\n").take(12_000))
                     }
                 },
                 SheVAgentAdkTools.READ_WORKSPACE_FILE_ID to AgentTool { input ->
