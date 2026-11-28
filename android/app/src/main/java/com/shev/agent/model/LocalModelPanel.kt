@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,8 +67,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.window.DialogProperties
 import com.shev.agent.ui.LiveWidgetsOverlay
 import kotlinx.coroutines.launch
@@ -86,7 +83,6 @@ fun LocalModelPanel(
     val state by viewModel.state.collectAsState()
     val liveWidgets by viewModel.liveWidgets.collectAsState()
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val workspacePrefs = remember(context) { context.getSharedPreferences("megaagent_device_bridge", android.content.Context.MODE_PRIVATE) }
     var workspaceUri by remember { mutableStateOf(workspacePrefs.getString("workspace_tree_uri", null)) }
     val workspacePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -504,15 +500,13 @@ fun LocalModelPanel(
                         horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start
                     ) {
                         Surface(
-                            modifier = Modifier.clickable {
-                                clipboard.setText(AnnotatedString(message))
-                                android.widget.Toast.makeText(context, "Текст скопирован", android.widget.Toast.LENGTH_SHORT).show()
-                            },
                             shape = RoundedCornerShape(20.dp),
                             color = if (fromUser) Color(0xFF3158C8) else MaterialTheme.colorScheme.surface,
                             contentColor = if (fromUser) Color.White else MaterialTheme.colorScheme.onSurface
                         ) {
-                            Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                            SelectionContainer {
+                                Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                            }
                         }
                     }
                 }
