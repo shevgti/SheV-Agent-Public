@@ -72,7 +72,7 @@ internal class BonsaiAgentTeam(
         val catalog = available.joinToString("\n") { descriptor ->
             val caps = descriptor.capabilities.filter { it in role.capabilities }
                 .joinToString(",") { it.name }
-            "${descriptor.id} | $caps | ${descriptor.description.take(70)} | input: ${descriptor.inputSchema?.describe() ?: "no schema"}"
+            "${descriptor.id} [$caps] ${descriptor.inputSchema?.describe() ?: "no schema"}"
         }.ifBlank { "Нет доступных инструментов для этой роли." }.take(1_100)
 
         val prompt = buildString {
@@ -89,7 +89,7 @@ internal class BonsaiAgentTeam(
             append("Не вызывай инструмент с capability, которой нет у него в каталоге.\n")
             append("Задача пользователя: ").append(request)
         }
-        val raw = backend.generate(prompt.take(2_600), 180).trim()
+        val raw = backend.generate(prompt.take(3_200), 180).trim()
         val parsed = parseToolCall(raw, available, role.capabilities)
         if (parsed == null) {
             val note = parseNote(raw)
