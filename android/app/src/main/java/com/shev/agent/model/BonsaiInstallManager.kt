@@ -15,7 +15,8 @@ import java.security.MessageDigest
 
 /** Secure, resumable installer for the pinned Bonsai GGUF and Android ARM64 runtime. */
 class BonsaiInstallManager(context: Context) {
-    private val root = File(context.applicationContext.filesDir, "bonsai")
+    private val appContext = context.applicationContext
+    private val root = File(appContext.filesDir, "bonsai")
     private val model = File(root, MODEL_FILE)
     private val modelPart = File(root, "$MODEL_FILE.part")
     private val modelMarker = File(root, "model.sha256")
@@ -27,7 +28,7 @@ class BonsaiInstallManager(context: Context) {
     }
 
     fun installedModelFile(): File = model
-    fun installedRuntimeLibDirectory(): File = File(context.applicationContext.applicationInfo.nativeLibraryDir)
+    fun installedRuntimeLibDirectory(): File = File(appContext.applicationInfo.nativeLibraryDir)
 
     suspend fun isModelInstalled() = withContext(Dispatchers.IO) {
         model.isFile && model.length() in MIN_MODEL_BYTES..MAX_MODEL_BYTES &&
