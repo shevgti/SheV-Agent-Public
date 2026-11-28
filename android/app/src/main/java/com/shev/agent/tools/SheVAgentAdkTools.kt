@@ -263,7 +263,7 @@ class SheVAgentAdkTools(
         val visible = com.shev.agent.device.MegaAgentAccessibilityService.snapshot(120)
         return mapOf(
             "status" to "ok",
-            "visible_text" to visible.joinToString("\\n").take(12_000),
+            "visible_text" to visible.joinToString("\n").take(12_000),
             "items" to visible.size.toString()
         )
     }
