@@ -606,7 +606,7 @@ fun LocalModelPanel(
             ) { Text(if (voiceConversation && state.busy) "↻" else if (voiceConversation) "■" else "🎙") }
             Button(
                 onClick = viewModel::send,
-                enabled = state.prompt.isNotBlank() && !state.busy,
+                enabled = state.prompt.isNotBlank() && !state.busy && state.bonsaiProgress == null,
                 shape = CircleShape
             ) { Text("➤") }
         }
