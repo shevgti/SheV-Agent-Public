@@ -2088,7 +2088,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     title = "Просмотр видимого экрана телефона",
                     description = "Читает только видимый текст текущего экрана через включённую пользователем службу Accessibility",
                     capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
-                    inputSchema = ToolInputSchema(emptyList())
+                    inputSchema = ToolInputSchema(listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 1)))
                 )
             )
             register(
