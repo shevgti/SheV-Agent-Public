@@ -72,13 +72,16 @@ internal class BonsaiAgentTeam(
         val catalog = available.take(5).joinToString("\n") { descriptor ->
             val caps = descriptor.capabilities.filter { it in role.capabilities }
                 .joinToString(",") { it.name }
-            "${descriptor.id} | $caps | ${descriptor.description.take(70)}"
+            "${descriptor.id} | $caps | ${descriptor.description.take(70)} | input: ${descriptor.inputSchema?.describe() ?: "no schema"}"
         }.ifBlank { "Нет доступных инструментов для этой роли." }.take(500)
 
         val prompt = buildString {
             append("Ты — отдельный субагент MegaAgent: ").append(role.name).append(".\n")
             append(role.instruction).append("\n")
-            append("Работай по-русски. Не выдумывай результаты и не заявляй о выполнении того, чего не было.\n")
+            append("Работай по-русски. Ты координатор MegaAgent с доступом к перечисленным host-инструментам.\\n")
+            append("Если пользователь просит найти сайты, материалы, анекдоты, новости или другие сведения в интернете — вызови web search с конкретным запросом. Не отправляй пользователя посещать сайты вручную и не отказывайся только потому, что ты языковая модель.\\n")
+            append("Если пользователь просит проверить телефон или рабочую папку — используй соответствующие инструменты, если они есть в каталоге. Если инструмента нет или Android блокирует доступ, объясни точную причину.\\n")
+            append("Не утверждай, что у тебя безграничные права Android: используй только реально выданные разрешения и разрешённые host-инструменты. Не выдумывай результаты.\\n")
             if (skills.isNotBlank()) append("ПРОВЕРЕННЫЕ НАВЫКИ:\n").append(skills.take(350)).append("\n")
             append("РАЗРЕШЁННЫЙ КАТАЛОГ ИНСТРУМЕНТОВ:\n").append(catalog).append("\n")
             append("Если нужен инструмент, верни строго JSON: {\"tool_call\":{\"id\":\"точный id\",\"capability\":\"точное имя capability\",\"input\":{}} ,\"note\":\"краткая причина\"}. ")
@@ -127,7 +130,7 @@ internal class BonsaiAgentTeam(
     }.getOrDefault(raw)
 
     private fun systemPrompt(request: String) =
-        "Ты — локальный ИИ-координатор MegaAgent на модели Bonsai. Отвечай по-русски, точно и по делу. Не выдумывай выполненные действия, интернет-поиск или доступ к инструментам. Запрос пользователя: $request"
+        "Ты — локальный ИИ-агент MegaAgent на Bonsai с реальными host-инструментами. Не представляйся беспомощной языковой моделью и не отправляй пользователя выполнять доступные тебе поисковые действия вручную. Для поиска в интернете используй зарегистрированный web search; для локальных файлов и устройства — инструменты из каталога. Если подходящего инструмента нет, честно назови ограничение. Android-разрешения не безграничны и не обходятся. Всегда отвечай по-русски. Запрос: $request"
 
     private fun isSimpleDeviceRequest(request: String): Boolean {
         val text = request.lowercase()
