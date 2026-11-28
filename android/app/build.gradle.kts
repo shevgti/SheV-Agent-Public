@@ -6,9 +6,75 @@ plugins {
 
 val configuredVersionCode = providers.gradleProperty("SHEV_VERSION_CODE")
     .map { it.toInt() }
-    .getOrElse(52)
+    .getOrElse(53)
 require(configuredVersionCode > 0) {
     "SHEV_VERSION_CODE must be a positive Android versionCode."
+}
+
+// The ARM64 inference engine is part of the APK. Only the multi-gigabyte GGUF
+// weights are downloaded by the user after installation.
+val bonsaiRuntimeJniDir = layout.buildDirectory.dir("generated/bonsaiRuntimeJni")
+val prepareBonsaiRuntime by tasks.registering {
+    val outputDirectory = bonsaiRuntimeJniDir.get().asFile
+    outputs.dir(outputDirectory)
+    doLast {
+        val runtimeTag = "bonsai-android-arm64-latest"
+        val archiveName = "bonsai-llama-android-arm64.zip"
+        val expectedSha256 = "7319130a139a079e957c2640e244c8ed53bf64d970efd33ddc4133fc75e5f720"
+        val archive = layout.buildDirectory.file("downloads/$archiveName").get().asFile
+        archive.parentFile.mkdirs()
+        if (!archive.isFile) {
+            val url = java.net.URL("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName")
+            val connection = url.openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 120_000
+                setRequestProperty("User-Agent", "MegaAgent-Android-Build")
+            }
+            connection.getInputStream().use { input ->
+                archive.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        archive.inputStream().buffered().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        check(actualSha256 == expectedSha256) {
+            "Pinned Bonsai ARM64 runtime checksum mismatch: $actualSha256"
+        }
+        outputDirectory.deleteRecursively()
+        val arm64Directory = outputDirectory.resolve("arm64-v8a")
+        check(arm64Directory.mkdirs()) { "Cannot create generated ARM64 JNI directory." }
+        java.util.zip.ZipInputStream(archive.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val relative = entry.name.replace('\\', '/')
+                require(!relative.startsWith("/") && relative.split('/').none { it == ".." }) {
+                    "Bonsai runtime archive contains an unsafe path."
+                }
+                if (!entry.isDirectory && relative.startsWith("lib/") && relative.endsWith(".so")) {
+                    val destination = arm64Directory.resolve(relative.substringAfterLast('/'))
+                    destination.outputStream().buffered().use { output -> zip.copyTo(output) }
+                }
+                zip.closeEntry()
+            }
+        }
+        listOf(
+            "libc++_shared.so",
+            "libggml-base.so",
+            "libggml-cpu.so",
+            "libggml.so",
+            "libllama.so",
+            "libbonsai_jni.so"
+        ).forEach { name ->
+            check(arm64Directory.resolve(name).isFile) { "Bonsai runtime archive is missing $name." }
+        }
+    }
 }
 
 android {
@@ -61,6 +127,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 }
+
+android.sourceSets.getByName("main").jniLibs.srcDir(bonsaiRuntimeJniDir)
+tasks.named("preBuild").configure { dependsOn(prepareBonsaiRuntime) }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
