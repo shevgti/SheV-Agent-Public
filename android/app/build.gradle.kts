@@ -25,7 +25,7 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
     doLast {
         val runtimeTag = "bonsai-android-arm64-latest"
         val archiveName = "bonsai-llama-android-arm64.zip"
-        val expectedSha256 = "7319130a139a079e957c2640e244c8ed53bf64d970efd33ddc4133fc75e5f720"
+        val expectedSha256 = "0210059128ea3f3f3cfc979715816eac0a0157249a6168e420849702a8700095"
         val archive = layout.buildDirectory.file("downloads/$archiveName").get().asFile
         archive.parentFile.mkdirs()
         if (!archive.isFile) {
