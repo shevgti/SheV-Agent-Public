@@ -320,5 +320,6 @@ class SheVAgentAdkTools(
         const val SAVE_SKILL_DRAFT_TOOL_ID = "agent.save_skill_draft"
         const val LIST_WORKSPACE_FILES_ID = "device.list_workspace_files"
         const val READ_WORKSPACE_FILE_ID = "device.read_workspace_file"
+        const val INSPECT_VISIBLE_SCREEN_ID = "device.inspect_visible_screen"
     }
 }
