@@ -154,15 +154,19 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         val openRouterPreferences = application.getSharedPreferences("shev_openrouter", Application.MODE_PRIVATE)
         val deepSeekPreferences = application.getSharedPreferences("shev_deepseek", Application.MODE_PRIVATE)
         val codexPreferences = application.getSharedPreferences("shev_codex", Application.MODE_PRIVATE)
-        val useBonsai = application.getSharedPreferences("shev_bonsai", Application.MODE_PRIVATE).getBoolean("use_for_primary_chat", false)
-        val useCodex = !useBonsai && codexPreferences.getBoolean("use_for_primary_chat", false)
-        val useOpenRouter = !useBonsai && !useCodex && openRouterPreferences.getBoolean("use_for_primary_chat", false)
-        val useGemini = !useBonsai && !useCodex && !useOpenRouter && geminiPreferences.getBoolean("use_for_primary_chat", false)
-        val useOpenAI = !useBonsai && !useCodex && !useOpenRouter && !useGemini && openAiPreferences.getBoolean("use_for_primary_chat", false)
-        val useDeepSeek = !useBonsai && !useCodex && !useOpenRouter && !useGemini && !useOpenAI &&
-            deepSeekPreferences.getBoolean("use_for_primary_chat", false)
-        val useOmniRoute = !useBonsai && !useCodex && !useOpenRouter && !useGemini && !useOpenAI && !useDeepSeek &&
-            gatewayPreferences.getBoolean("use_for_primary_chat", false)
+        // MegaAgent has one primary brain: Bonsai. Clear legacy provider selections so
+        // an old preference can never silently route chat through Gemma or a cloud model.
+        val useBonsai = true
+        listOf(gatewayPreferences, openAiPreferences, geminiPreferences, openRouterPreferences, deepSeekPreferences, codexPreferences)
+            .forEach { it.edit().putBoolean("use_for_primary_chat", false).apply() }
+        application.getSharedPreferences("shev_bonsai", Application.MODE_PRIVATE)
+            .edit().putBoolean("use_for_primary_chat", true).apply()
+        val useCodex = false
+        val useOpenRouter = false
+        val useGemini = false
+        val useOpenAI = false
+        val useDeepSeek = false
+        val useOmniRoute = false
         mutableState.update {
             it.copy(
                 useCodex = useCodex,
@@ -570,7 +574,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         downloadJob?.cancel()
     }
 
-    /** Downloads the pinned GGUF and ARM64 runtime. Does not switch the active backend. */
+    /** Downloads and verifies Bonsai first; loading it into RAM is a separate, retryable step. */
     fun installBonsai() {
         if (bonsaiInstallJob?.isActive == true || mutableState.value.busy) return
         mutableState.update { it.copy(error = null, bonsaiProgress = 0f, bonsaiStage = "Подготовка") }
@@ -583,22 +587,39 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 bonsaiInstaller.installModel { update ->
                     mutableState.update { it.copy(bonsaiStage = update.stage, bonsaiProgress = update.fraction) }
                 }
-                val activityManager = getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-                val memoryInfo = android.app.ActivityManager.MemoryInfo()
-                activityManager.getMemoryInfo(memoryInfo)
-                check(!memoryInfo.lowMemory && memoryInfo.availMem >= 5L * 1024L * 1024L * 1024L) {
-                    "Для безопасной загрузки Bonsai желательно не менее 5 ГБ свободной оперативной памяти."
+                // Persist installation immediately after checksum verification. A RAM/load
+                // failure must never make a successfully downloaded GGUF look uninstalled.
+                mutableState.update {
+                    it.copy(
+                        bonsaiModelInstalled = true,
+                        bonsaiRuntimeInstalled = true,
+                        bonsaiProgress = null,
+                        bonsaiStage = "Файл Bonsai проверен"
+                    )
                 }
-                val backend = BonsaiNativeBackend.load(
-                    bonsaiInstaller.installedRuntimeLibDirectory(),
-                    bonsaiInstaller.installedModelFile(),
-                    contextSize = 2048
-                )
-                val smoke = backend.generate("Ответь одним словом: готов", 16)
-                check(smoke.isNotBlank()) { "Bonsai загрузилась, но не прошла короткий тест генерации." }
-                bonsaiBackend?.close()
-                bonsaiBackend = backend
-                mutableState.update { it.copy(bonsaiModelInstalled = true, bonsaiRuntimeInstalled = true, bonsaiReady = true, bonsaiStage = "Bonsai загружена и прошла короткий тест", bonsaiProgress = null) }
+                setBonsaiAsPrimary()
+                try {
+                    val backend = loadAndVerifyBonsai()
+                    bonsaiBackend?.close()
+                    bonsaiBackend = backend
+                    mutableState.update {
+                        it.copy(
+                            bonsaiReady = true,
+                            bonsaiStage = "Bonsai загружена и прошла короткий тест",
+                            bonsaiProgress = null,
+                            error = null
+                        )
+                    }
+                } catch (loadFailure: Exception) {
+                    mutableState.update {
+                        it.copy(
+                            bonsaiReady = false,
+                            bonsaiProgress = null,
+                            bonsaiStage = "Файлы Bonsai установлены; запуск можно повторить",
+                            error = "Bonsai скачана и проверена. Не удалось загрузить её в память: ${loadFailure.message ?: "недостаточно ресурсов"}. Освободи память и нажми «Запустить Bonsai»."
+                        )
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 mutableState.update { it.copy(bonsaiProgress = null, bonsaiStage = "Загрузка отменена") }
                 throw cancelled
@@ -612,32 +633,81 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         bonsaiInstallJob?.cancel()
     }
 
+    private fun setBonsaiAsPrimary() {
+        listOf("shev_gemini", "shev_openai", "shev_openrouter", "shev_omniroute", "shev_codex", "shev_deepseek")
+            .forEach { name ->
+                getApplication<Application>().getSharedPreferences(name, Application.MODE_PRIVATE)
+                    .edit().putBoolean("use_for_primary_chat", false).apply()
+            }
+        getApplication<Application>().getSharedPreferences("shev_bonsai", Application.MODE_PRIVATE)
+            .edit().putBoolean("use_for_primary_chat", true).apply()
+        mutableState.update {
+            it.copy(
+                useBonsai = true,
+                useCodex = false,
+                useGemini = false,
+                useOpenAI = false,
+                useDeepSeek = false,
+                useOpenRouter = false,
+                useOmniRoute = false
+            )
+        }
+    }
+
+    private fun loadAndVerifyBonsai(): BonsaiNativeBackend {
+        val activityManager = getApplication<Application>()
+            .getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val memoryInfo = android.app.ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memoryInfo)
+        val minimumFreeMemory = 4L * 1024L * 1024L * 1024L
+        check(!memoryInfo.lowMemory && memoryInfo.availMem >= minimumFreeMemory) {
+            "Для запуска Bonsai нужно около 4 ГБ свободной оперативной памяти. Сейчас доступно ${memoryInfo.availMem / (1024L * 1024L * 1024L)} ГБ."
+        }
+        val backend = BonsaiNativeBackend.load(
+            bonsaiInstaller.installedRuntimeLibDirectory(),
+            bonsaiInstaller.installedModelFile(),
+            contextSize = 2048
+        )
+        try {
+            val smoke = backend.generate("Ответь одним словом: готов", 16)
+            check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации." }
+        } catch (failure: Exception) {
+            backend.close()
+            throw failure
+        }
+        return backend
+    }
+
     fun launchBonsai() {
         if (bonsaiBackend != null || mutableState.value.busy) return
         viewModelScope.launch(Dispatchers.IO) {
             mutableState.update { it.copy(busy = true, error = null, bonsaiStage = "Загружаю Bonsai в память…") }
             try {
                 check(bonsaiInstaller.isModelInstalled() && bonsaiInstaller.isRuntimeInstalled()) {
-                    "Сначала установи GGUF и ARM64 runtime Bonsai."
+                    "Сначала скачай и проверь файлы Bonsai."
                 }
-                val activityManager = getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-                val memoryInfo = android.app.ActivityManager.MemoryInfo()
-                activityManager.getMemoryInfo(memoryInfo)
-                check(!memoryInfo.lowMemory && memoryInfo.availMem >= 5L * 1024L * 1024L * 1024L) {
-                    "Для безопасной загрузки Bonsai желательно не менее 5 ГБ свободной оперативной памяти. Сейчас свободной памяти меньше."
-                }
-                val backend = BonsaiNativeBackend.load(
-                    bonsaiInstaller.installedRuntimeLibDirectory(),
-                    bonsaiInstaller.installedModelFile(),
-                    contextSize = 2048
-                )
-                val smoke = backend.generate("Ответь одним словом: готов", 16)
-                check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации." }
+                val backend = loadAndVerifyBonsai()
                 bonsaiBackend?.close()
                 bonsaiBackend = backend
-                mutableState.update { it.copy(bonsaiReady = true, bonsaiStage = "Bonsai запущена и проверена", busy = false) }
+                setBonsaiAsPrimary()
+                mutableState.update {
+                    it.copy(
+                        bonsaiModelInstalled = true,
+                        bonsaiRuntimeInstalled = true,
+                        bonsaiReady = true,
+                        bonsaiStage = "Bonsai запущена и проверена",
+                        busy = false
+                    )
+                }
             } catch (failure: Exception) {
-                mutableState.update { it.copy(bonsaiReady = false, bonsaiStage = null, error = failure.message ?: "Не удалось запустить Bonsai.", busy = false) }
+                mutableState.update {
+                    it.copy(
+                        bonsaiReady = false,
+                        bonsaiStage = if (it.bonsaiModelInstalled) "Файлы установлены; запуск можно повторить" else null,
+                        error = failure.message ?: "Не удалось запустить Bonsai.",
+                        busy = false
+                    )
+                }
             }
         }
     }
@@ -647,13 +717,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             mutableState.update { it.copy(error = "Сначала запусти и проверь Bonsai.") }
             return
         }
-        listOf("shev_gemini", "shev_openai", "shev_openrouter", "shev_omniroute", "shev_codex", "shev_deepseek").forEach { name ->
-            getApplication<Application>().getSharedPreferences(name, Application.MODE_PRIVATE)
-                .edit().putBoolean("use_for_primary_chat", false).apply()
-        }
-        getApplication<Application>().getSharedPreferences("shev_bonsai", Application.MODE_PRIVATE)
-            .edit().putBoolean("use_for_primary_chat", true).apply()
-        mutableState.update { it.copy(useBonsai = true, useCodex = false, useGemini = false, useOpenAI = false, useDeepSeek = false, useOpenRouter = false, useOmniRoute = false) }
+        setBonsaiAsPrimary()
     }
 
     private fun isDevicePermissionQuery(message: String): Boolean {
@@ -1005,11 +1069,11 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     fun send() {
         val message = mutableState.value.prompt.trim()
         if (message.isEmpty() || mutableState.value.busy) return
-        if (mutableState.value.useBonsai) {
-            sendBonsaiReply(message)
-            return
-        }
+        // All primary chat turns are handled by the single Bonsai brain.
+        sendBonsaiReply(message)
+        return
 
+        @Suppress("UNREACHABLE_CODE")
         val preferences = getApplication<Application>().getSharedPreferences(
             "shev_omniroute",
             Application.MODE_PRIVATE
