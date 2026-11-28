@@ -1,3 +1,8 @@
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -24,8 +29,8 @@ val prepareBonsaiRuntime by tasks.registering {
         val archive = layout.buildDirectory.file("downloads/$archiveName").get().asFile
         archive.parentFile.mkdirs()
         if (!archive.isFile) {
-            val url = java.net.URL("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName")
-            val connection = url.openConnection().apply {
+            val url = URL("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName")
+            val connection = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 30_000
                 readTimeout = 120_000
                 setRequestProperty("User-Agent", "MegaAgent-Android-Build")
@@ -34,7 +39,7 @@ val prepareBonsaiRuntime by tasks.registering {
                 archive.outputStream().buffered().use { output -> input.copyTo(output) }
             }
         }
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance("SHA-256")
         archive.inputStream().buffered().use { input ->
             val buffer = ByteArray(1024 * 1024)
             while (true) {
@@ -50,7 +55,7 @@ val prepareBonsaiRuntime by tasks.registering {
         outputDirectory.deleteRecursively()
         val arm64Directory = outputDirectory.resolve("arm64-v8a")
         check(arm64Directory.mkdirs()) { "Cannot create generated ARM64 JNI directory." }
-        java.util.zip.ZipInputStream(archive.inputStream().buffered()).use { zip ->
+        ZipInputStream(archive.inputStream().buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val relative = entry.name.replace('\\', '/')
