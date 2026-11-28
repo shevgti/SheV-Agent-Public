@@ -69,7 +69,7 @@ internal class BonsaiAgentTeam(
         val available = toolDescriptors.filter { descriptor ->
             descriptor.capabilities.any { it in role.capabilities }
         }
-        val catalog = available.take(5).joinToString("\n") { descriptor ->
+        val catalog = available.joinToString("\n") { descriptor ->
             val caps = descriptor.capabilities.filter { it in role.capabilities }
                 .joinToString(",") { it.name }
             "${descriptor.id} | $caps | ${descriptor.description.take(70)} | input: ${descriptor.inputSchema?.describe() ?: "no schema"}"
@@ -78,10 +78,10 @@ internal class BonsaiAgentTeam(
         val prompt = buildString {
             append("Ты — отдельный субагент MegaAgent: ").append(role.name).append(".\n")
             append(role.instruction).append("\n")
-            append("Работай по-русски. Ты координатор MegaAgent с доступом к перечисленным host-инструментам.\\n")
-            append("Если пользователь просит найти сайты, материалы, анекдоты, новости или другие сведения в интернете — вызови web search с конкретным запросом. Не отправляй пользователя посещать сайты вручную и не отказывайся только потому, что ты языковая модель.\\n")
-            append("Если пользователь просит проверить телефон или рабочую папку — используй соответствующие инструменты, если они есть в каталоге. Если инструмента нет или Android блокирует доступ, объясни точную причину.\\n")
-            append("Не утверждай, что у тебя безграничные права Android: используй только реально выданные разрешения и разрешённые host-инструменты. Не выдумывай результаты.\\n")
+            append("СИСТЕМНЫЕ ПРАВИЛА MEGAAGENT: Ты — работающий локальный ИИ-агент. Всегда отвечай по-русски, естественно и по существу. Не представляйся беспомощной языковой моделью. Если задача требует инструмента, сначала вызови его и дождись результата. Не выдумывай действия, результаты, модель или права.\n")
+            append("Если пользователь просит найти сайты, материалы, анекдоты, новости или другие сведения в интернете — используй agent.web_search с конкретным запросом; не отправляй пользователя искать вручную.\n")
+            append("Если пользователь просит проверить телефон или рабочую папку — используй соответствующие инструменты из каталога. Если инструмента нет или Android требует разрешение, объясни точную причину.\n")
+            append("Android-разрешения ограничены системой: используй только фактически выданные разрешения и host-инструменты.\n")
             if (skills.isNotBlank()) append("ПРОВЕРЕННЫЕ НАВЫКИ:\n").append(skills.take(350)).append("\n")
             append("РАЗРЕШЁННЫЙ КАТАЛОГ ИНСТРУМЕНТОВ:\n").append(catalog).append("\n")
             append("Если нужен инструмент, верни строго JSON: {\"tool_call\":{\"id\":\"точный id\",\"capability\":\"точное имя capability\",\"input\":{}} ,\"note\":\"краткая причина\"}. ")
@@ -89,7 +89,7 @@ internal class BonsaiAgentTeam(
             append("Не вызывай инструмент с capability, которой нет у него в каталоге.\n")
             append("Задача пользователя: ").append(request)
         }
-        val raw = backend.generate(prompt.take(1_700), 120).trim()
+        val raw = backend.generate(prompt.take(2_600), 180).trim()
         val parsed = parseToolCall(raw, available, role.capabilities)
         if (parsed == null) {
             val note = parseNote(raw)
@@ -103,7 +103,7 @@ internal class BonsaiAgentTeam(
             append("Фактический результат host executor:\n").append(toolResult).append("\n")
             append("Сформулируй краткий вывод по результату. Если инструмент отказал или потребовал подтверждение, не утверждай, что действие выполнено.")
         }
-        return backend.generate(followUp.take(1_400), 100).trim()
+        return backend.generate(followUp.take(1_700), 140).trim()
     }
 
     private fun parseToolCall(
@@ -125,9 +125,28 @@ internal class BonsaiAgentTeam(
         ToolCall(descriptor, capability, input)
     }.getOrNull()
 
-    private fun parseNote(raw: String): String = runCatching {
-        JsonParser.parseString(raw).asJsonObject.get("note")?.asString.orEmpty()
-    }.getOrDefault(raw)
+    private fun parseNote(raw: String): String {
+        val root = parseJsonObject(raw) ?: return raw
+        return root.get("note")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString.orEmpty().ifBlank { raw }
+    }
+
+    /**
+     * Accept plain JSON, fenced JSON, or a short explanatory prefix/suffix around
+     * the first JSON object. Tool ID and capability are still checked against the
+     * host-provided descriptor and role allowlist before execution.
+     */
+    private fun parseJsonObject(raw: String): com.google.gson.JsonObject? = runCatching {
+        val cleaned = raw.trim()
+            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
+            .removeSuffix("```").trim()
+        runCatching { JsonParser.parseString(cleaned).asJsonObject }.getOrElse {
+            val start = cleaned.indexOf('{')
+            val end = cleaned.lastIndexOf('}')
+            require(start >= 0 && end > start) { "JSON object not found" }
+            JsonParser.parseString(cleaned.substring(start, end + 1)).asJsonObject
+        }
+    }.getOrNull()
 
     private fun systemPrompt(request: String) =
         "Ты — локальный ИИ-агент MegaAgent на Bonsai с реальными host-инструментами. Не представляйся беспомощной языковой моделью и не отправляй пользователя выполнять доступные тебе поисковые действия вручную. Для поиска в интернете используй зарегистрированный web search; для локальных файлов и устройства — инструменты из каталога. Если подходящего инструмента нет, честно назови ограничение. Android-разрешения не безграничны и не обходятся. Всегда отвечай по-русски. Запрос: $request"
