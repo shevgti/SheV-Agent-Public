@@ -13,7 +13,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** Secure, resumable installer for the pinned Bonsai GGUF and Android ARM64 runtime. */
+/** Secure, resumable installer for the pinned Bonsai GGUF; native ARM64 runtime is APK-bundled. */
 class BonsaiInstallManager(context: Context) {
     private val appContext = context.applicationContext
     private val root = File(appContext.filesDir, "bonsai")
