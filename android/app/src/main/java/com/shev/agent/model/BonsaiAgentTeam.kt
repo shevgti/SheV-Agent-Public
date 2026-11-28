@@ -111,7 +111,7 @@ internal class BonsaiAgentTeam(
         available: List<AgentToolDescriptor>,
         allowedCapabilities: Set<AgentCapability>
     ): ToolCall? = runCatching {
-        val root = JsonParser.parseString(raw).asJsonObject
+        val root = parseJsonObject(raw) ?: return null
         val call = root.getAsJsonObject("tool_call") ?: return null
         val id = call.get("id")?.asString ?: return null
         val capability = AgentCapability.valueOf(call.get("capability")?.asString ?: return null)
