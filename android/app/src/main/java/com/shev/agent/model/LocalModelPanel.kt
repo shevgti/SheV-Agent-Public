@@ -451,7 +451,7 @@ fun LocalModelPanel(
                     Text(
                         when {
                             state.bonsaiModelInstalled && state.bonsaiRuntimeInstalled -> "Файлы Bonsai проверены. Осталось запустить модель в памяти."
-                            state.bonsaiModelInstalled -> "Файл модели уже установлен; устанавливается ARM64-движок."
+                            state.bonsaiModelInstalled -> "Файл модели установлен, но встроенный движок APK не найден. Нужна корректная сборка MegaAgent."
                             else -> "Установи Bonsai один раз. Другие языковые модели для работы MegaAgent не нужны."
                         },
                         style = MaterialTheme.typography.bodySmall,
