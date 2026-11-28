@@ -73,7 +73,7 @@ internal class BonsaiAgentTeam(
             val caps = descriptor.capabilities.filter { it in role.capabilities }
                 .joinToString(",") { it.name }
             "${descriptor.id} | $caps | ${descriptor.description.take(70)} | input: ${descriptor.inputSchema?.describe() ?: "no schema"}"
-        }.ifBlank { "Нет доступных инструментов для этой роли." }.take(500)
+        }.ifBlank { "Нет доступных инструментов для этой роли." }.take(1_100)
 
         val prompt = buildString {
             append("Ты — отдельный субагент MegaAgent: ").append(role.name).append(".\n")
