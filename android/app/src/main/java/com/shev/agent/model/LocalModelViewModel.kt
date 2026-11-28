@@ -659,9 +659,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             .getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val memoryInfo = android.app.ActivityManager.MemoryInfo()
         activityManager.getMemoryInfo(memoryInfo)
-        val minimumFreeMemory = 4L * 1024L * 1024L * 1024L
+        val minimumFreeMemory = 5L * 1024L * 1024L * 1024L
         check(!memoryInfo.lowMemory && memoryInfo.availMem >= minimumFreeMemory) {
-            "Для запуска Bonsai нужно около 4 ГБ свободной оперативной памяти. Сейчас доступно ${memoryInfo.availMem / (1024L * 1024L * 1024L)} ГБ."
+            "Для запуска Bonsai нужно около 5 ГБ свободной оперативной памяти. Сейчас доступно ${memoryInfo.availMem / (1024L * 1024L * 1024L)} ГБ."
         }
         val backend = BonsaiNativeBackend.load(
             bonsaiInstaller.installedRuntimeLibDirectory(),
