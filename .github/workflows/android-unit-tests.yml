@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - megaagent/full-device-agent-foundation
     paths:
       - "android/**"
       - ".github/workflows/android-unit-tests.yml"
