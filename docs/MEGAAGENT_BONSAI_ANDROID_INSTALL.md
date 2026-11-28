@@ -18,7 +18,7 @@ The supported installation has two independently verifiable pieces:
 1. **Native runtime and app bridge** — ARM64 Android shared libraries built from the pinned PrismML fork and bundled into the APK. The JNI/Kotlin backend loads the GGUF, applies a conservative 2048-token context initially, serializes generation calls across agents, and releases native memory on unload. Token streaming is not yet implemented in the Bonsai JNI bridge.
 2. **Model data** — the pinned Hugging Face GGUF model artifact, downloaded into app-private storage with resumable transfer, a verified content digest, and atomic promotion.
 
-The native engine is built in CI, checksum-verified, and bundled in the APK. The user downloads only the multi-gigabyte GGUF model; the app marks it installed only after its size and SHA-256 checks pass.
+The native engine is built in CI, checksum-verified, and bundled in the APK. The user downloads only the multi-gigabyte GGUF model; the app marks it installed only after its size and SHA-256 checks pass. Installation state is recorded before attempting to load the model into RAM, so a memory shortage cannot make a verified download appear missing.
 
 ## Native runtime build
 
