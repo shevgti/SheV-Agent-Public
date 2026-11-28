@@ -29,7 +29,7 @@ It builds the PrismML llama.cpp source at immutable commit
 `arm64-v8a`, Android API 28, shared libraries, KleidiAI enabled, and OpenMP disabled.
 The workflow emits a runtime ZIP and SHA-256 file as an Actions artifact and publishes the same files to the durable prerelease tag `bonsai-android-arm64-latest` for in-app installation.
 
-The Android Gradle build downloads the runtime release asset, verifies it against SHA-256 `7319130a139a079e957c2640e244c8ed53bf64d970efd33ddc4133fc75e5f720`, and packages its shared libraries under `lib/arm64-v8a` in the APK. The in-app installer checks that the packaged libraries are present, then downloads the model from an immutable Hugging Face revision and verifies its SHA-256.
+The Android Gradle build downloads the runtime release asset, verifies it against SHA-256 `0210059128ea3f3f3cfc979715816eac0a0157249a6168e420849702a8700095`, and packages its shared libraries under `lib/arm64-v8a` in the APK. The in-app installer checks that the packaged libraries are present, then downloads the model from an immutable Hugging Face revision and verifies its SHA-256.
 
 ## Required app installation UX
 
