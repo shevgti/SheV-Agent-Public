@@ -948,7 +948,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             ?: throw IllegalStateException("Инструменты не инициализированы для обычного диалога.")
                         val activeContext = context
                             ?: throw IllegalStateException("Контекст разрешений не инициализирован для обычного диалога.")
-                        activeExecutor.executeSuspending(request, activeContext)
+                        val runAllowlist = descriptors.mapTo(linkedSetOf()) { it.id }
+                        activeExecutor.executeSuspendingForAgent(runAllowlist, request, activeContext)
                     }
                 )
                 val answer = harness.run(
