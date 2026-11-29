@@ -354,9 +354,9 @@ fun LocalModelPanel(
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("Ternary Bonsai 2 · 9B", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("Ternary Bonsai 2 · 4B", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                 Text("Локальная модель работает непосредственно на телефоне. Облачные ключи и сторонние AI-подключения для неё не нужны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Файл: Ternary-Bonsai-2-9B-Q2_0.gguf · GGUF Q2_0 · около 2,56 ГБ", style = MaterialTheme.typography.bodySmall)
+                                Text("Файл: Ternary-Bonsai-2-4B-Q2_0.gguf · GGUF Q2_0 · около 1,21 ГБ", style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     when {
                                         state.bonsaiReady -> "Модель запущена и прошла короткий тест генерации."
@@ -373,7 +373,7 @@ fun LocalModelPanel(
                                     TextButton(onClick = viewModel::cancelBonsaiInstall) { Text("Отменить") }
                                 } else if (!state.bonsaiModelInstalled || !state.bonsaiRuntimeInstalled) {
                                     Button(onClick = viewModel::installBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (state.bonsaiModelInstalled || state.bonsaiRuntimeInstalled) "Установить недостающий компонент" else "Скачать Bonsai 9B")
+                                        Text(if (state.bonsaiModelInstalled || state.bonsaiRuntimeInstalled) "Установить недостающий компонент" else "Скачать Bonsai 4B")
                                     }
                                 } else if (!state.bonsaiReady) {
                                     Button(onClick = viewModel::launchBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Запустить и проверить") }
@@ -464,7 +464,7 @@ fun LocalModelPanel(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Основной интеллект · Bonsai 9B", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Основной интеллект · Bonsai 4B", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         when {
                             state.bonsaiModelInstalled && state.bonsaiRuntimeInstalled -> "Файлы Bonsai проверены. Осталось запустить модель в памяти."
@@ -480,7 +480,7 @@ fun LocalModelPanel(
                         TextButton(onClick = viewModel::cancelBonsaiInstall) { Text("Отменить") }
                     } else if (!state.bonsaiModelInstalled || !state.bonsaiRuntimeInstalled) {
                         Button(onClick = viewModel::installBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                            Text("Скачать и установить Bonsai 9B")
+                            Text("Скачать и установить Bonsai 4B")
                         }
                     } else {
                         Button(onClick = viewModel::launchBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
