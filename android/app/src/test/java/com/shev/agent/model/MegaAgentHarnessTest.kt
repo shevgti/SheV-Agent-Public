@@ -12,6 +12,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.Test
 
 class MegaAgentHarnessTest {
@@ -195,21 +197,20 @@ class MegaAgentHarnessTest {
 
     @Test
     fun propagatesCancellationInsteadOfConvertingItToToolFailure() {
-        var cancelled = false
-        kotlinx.coroutines.runBlocking {
-            try {
-                MegaAgentHarness(
-                    BonsaiHarnessModel { _, _ ->
-                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"test"}}"""
-                    },
-                    listOf(searchTool),
-                    executeTool = { throw CancellationException("cancelled by caller") }
-                ).run("Найди информацию.")
-            } catch (_: CancellationException) {
-                cancelled = true
+        val outcome = kotlinx.coroutines.runBlocking {
+            withContext(NonCancellable) {
+                runCatching {
+                    MegaAgentHarness(
+                        BonsaiHarnessModel { _, _ ->
+                            """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"test"}}"""
+                        },
+                        listOf(searchTool),
+                        executeTool = { throw CancellationException("cancelled by caller") }
+                    ).run("Найди информацию.")
+                }
             }
         }
-        assertTrue(cancelled)
+        assertTrue(outcome.exceptionOrNull() is CancellationException)
     }
 
     @Test
