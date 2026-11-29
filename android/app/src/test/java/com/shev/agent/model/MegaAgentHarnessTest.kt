@@ -150,7 +150,8 @@ class MegaAgentHarnessTest {
         }
 
         assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
-        assertTrue(report.answer.contains("Не выполнено или не подтверждено"))
+        assertTrue(report.answer.contains("Неуспешные или неподтверждённые действия"))
+        assertFalse(report.answer.contains("Всё успешно выполнено"))
         assertTrue(report.answer.contains("ACCESS_DENIED"))
     }
 
