@@ -167,11 +167,11 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         val codexPreferences = application.getSharedPreferences("shev_codex", Application.MODE_PRIVATE)
         // MegaAgent has one primary brain: Bonsai. Clear legacy provider selections so
         // an old preference can never silently route chat through Gemma or a cloud model.
-        val useBonsai = true
+        val useBonsai = false
         listOf(gatewayPreferences, openAiPreferences, geminiPreferences, openRouterPreferences, deepSeekPreferences, codexPreferences)
             .forEach { it.edit().putBoolean("use_for_primary_chat", false).apply() }
         application.getSharedPreferences("shev_bonsai", Application.MODE_PRIVATE)
-            .edit().putBoolean("use_for_primary_chat", true).apply()
+            .edit().putBoolean("use_for_primary_chat", false).apply()
         val useCodex = false
         val useOpenRouter = false
         val useGemini = false
@@ -223,11 +223,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             }
-            // If Bonsai was selected before the app was closed, restore its native
-            // backend automatically after verifying both pinned model and runtime files.
-            if (useBonsai && bonsaiModelAvailable && bonsaiRuntimeAvailable) {
-                launchBonsai()
-            }
+            // Restore the verified Gemma 4 E4B LiteRT-LM runtime automatically.
+            // Bonsai 9B remains on disk but is no longer the primary chat model.
+            if (available) launchAgent()
         }
     }
 
@@ -652,6 +650,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     mutableState.update { it.copy(progress = update.fraction ?: 0f) }
                 }
                 mutableState.update { it.copy(verified = true, progress = null) }
+                launchAgent()
             } catch (cancelled: CancellationException) {
                 mutableState.update { it.copy(progress = null) }
                 throw cancelled
@@ -1148,7 +1147,101 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     fun send() {
         val message = mutableState.value.prompt.trim()
         if (message.isEmpty() || mutableState.value.busy) return
-        sendBonsaiReply(message)
+        sendLocalAgentReply(message)
+    }
+
+    /** Primary chat uses the already-loaded Gemma 4 E4B ADK runtime and its real host tools. */
+    private fun sendLocalAgentReply(message: String) {
+        if (isDevicePermissionQuery(message)) {
+            // Permission reporting is deterministic Android state, not an LLM task.
+            sendBonsaiReply(message)
+            return
+        }
+        val active = runtime
+        if (active == null) {
+            if (mutableState.value.verified) {
+                mutableState.update { it.copy(error = "Запускаю Gemma 4 E4B. Повтори отправку через несколько секунд.") }
+                launchAgent()
+            } else {
+                mutableState.update { it.copy(error = "Сначала скачай Gemma 4 E4B в настройках модели.") }
+            }
+            return
+        }
+        mutableState.update {
+            it.copy(prompt = "", busy = true, error = null, streamingMessage = null, messages = it.messages + "Вы: $message")
+        }
+        responseJob = viewModelScope.launch(Dispatchers.IO) {
+            val userId = UUID.randomUUID().toString()
+            try {
+                val history = dao.getRecentCompletedConversationMessages(CONTEXT_HISTORY_LIMIT).asReversed()
+                    .map { it.copy(content = LocalMessageCipher.decrypt(it.content)) }
+                val summaryRead = conversationStateRepository.readSummary()
+                val rollingSummary = (summaryRead as? ConversationSummaryRead.Ready)?.plaintext
+                val summaryCheckpoint = (summaryRead as? ConversationSummaryRead.Ready)?.throughMessageId
+                val promptWithContext = ConversationContextBuilder.build(
+                    chronologicalHistory = history,
+                    currentMessage = message + liveWidgetContext(),
+                    rollingSummary = rollingSummary,
+                    summaryThroughMessageId = summaryCheckpoint,
+                    environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
+                        getApplication(),
+                        "Gemma 4 E4B · LiteRT-LM · \${active.backendName}"
+                    )
+                )
+                dao.appendConversationMessage(
+                    ConversationMessageEntity(
+                        id = userId,
+                        role = ConversationContextBuilder.ROLE_USER,
+                        content = LocalMessageCipher.encrypt(message),
+                        status = ConversationContextBuilder.STATUS_PENDING,
+                        createdAtEpochMillis = System.currentTimeMillis()
+                    )
+                )
+                val answer = StringBuilder()
+                var modelError: String? = null
+                withTimeout(180_000L) {
+                    active.run(promptWithContext).collect { event ->
+                        val eventText = event.content?.parts.orEmpty()
+                            .mapNotNull { it.text }
+                            .filter { it.isNotBlank() }
+                            .joinToString("")
+                        if (event.partial && eventText.isNotBlank()) {
+                            mutableState.update { it.copy(streamingMessage = "SheV: \${eventText.take(12_000)}") }
+                        } else if (eventText.isNotBlank()) {
+                            answer.append(eventText)
+                            mutableState.update { it.copy(streamingMessage = "SheV: \${answer.toString().take(12_000)}") }
+                        }
+                        if (!event.errorMessage.isNullOrBlank()) modelError = event.errorMessage
+                    }
+                }
+                modelError?.let { throw IllegalStateException("Ошибка Gemma 4 E4B: \$it") }
+                val result = answer.toString().trim()
+                check(result.isNotBlank()) { "Gemma 4 E4B не вернула текстовый ответ." }
+                dao.appendConversationMessage(
+                    ConversationMessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        role = ConversationContextBuilder.ROLE_ASSISTANT,
+                        content = LocalMessageCipher.encrypt(result),
+                        status = ConversationContextBuilder.STATUS_COMPLETE,
+                        createdAtEpochMillis = System.currentTimeMillis()
+                    )
+                )
+                dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_COMPLETE)
+                mutableState.update {
+                    it.copy(messages = it.messages + "SheV: \$result", streamingMessage = null)
+                }
+            } catch (cancelled: CancellationException) {
+                runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
+                throw cancelled
+            } catch (failure: Throwable) {
+                runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
+                mutableState.update {
+                    it.copy(error = failure.message ?: failure.javaClass.simpleName + ": ошибка локальной модели.", streamingMessage = null)
+                }
+            } finally {
+                mutableState.update { it.copy(busy = false, streamingMessage = null) }
+            }
+        }
     }
 
     private fun sendViaOmniRoute(message: String) {
