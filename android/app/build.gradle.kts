@@ -71,6 +71,8 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
         }
         listOf(
             "libc++_shared.so",
+            "libOpenCL.so",
+            "libggml-opencl.so",
             "libggml-base.so",
             "libggml-cpu.so",
             "libggml.so",

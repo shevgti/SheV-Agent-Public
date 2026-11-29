@@ -37,6 +37,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build zip
 
+      - name: Build Android OpenCL ICD loader
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          git clone https://github.com/KhronosGroup/OpenCL-Headers.git opencl-headers
+          git -C opencl-headers checkout 82f60316cc142e7b21dc1d8983b26de18858fbd9
+          cp -r opencl-headers/CL "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/"
+          git clone https://github.com/KhronosGroup/OpenCL-ICD-Loader.git opencl-loader
+          git -C opencl-loader checkout d0be526adb156de7f701024acc811182c984d4c5
+          cmake -S opencl-loader -B build-opencl-loader -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DOPENCL_ICD_LOADER_HEADERS_DIR="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
+            -DOPENCL_ICD_LOADER_BUILD_SHARED_LIBS=ON \
+            -DOPENCL_ICD_LOADER_BUILD_TESTING=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PWD/opencl-loader-install"
+          cmake --build build-opencl-loader --parallel 2
+          cmake --install build-opencl-loader
+          test -f opencl-loader-install/lib/libOpenCL.so
+
       - name: Check out pinned PrismML runtime
         run: |
           git init prism-llama
@@ -57,6 +78,12 @@ jobs:
             -DANDROID_PLATFORM=android-28 \
             -DBUILD_SHARED_LIBS=ON \
             -DGGML_CPU_KLEIDIAI=ON \
+            -DGGML_OPENCL=ON \
+            -DGGML_OPENCL_EMBED_KERNELS=ON \
+            -DGGML_OPENCL_USE_ADRENO_KERNELS=ON \
+            -DGGML_BACKEND_DL=ON \
+            -DOpenCL_INCLUDE_DIR="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
+            -DOpenCL_LIBRARY="$PWD/opencl-loader-install/lib/libOpenCL.so" \
             -DGGML_NATIVE=OFF \
             -DGGML_OPENMP=OFF \
             -DGGML_LLAMAFILE=OFF \
@@ -75,7 +102,11 @@ jobs:
           cmake --install build-bonsai-android --prefix bonsai-runtime --config Release
           test -d bonsai-runtime/lib
           LLAMA_SO="$(find build-bonsai-android -name libllama.so -type f -print -quit)"
+          GGML_SO="$(find build-bonsai-android -name libggml.so -type f -print -quit)"
+          OPENCL_SO="$(find build-bonsai-android -name libggml-opencl.so -type f -print -quit)"
           test -n "$LLAMA_SO"
+          test -n "$GGML_SO"
+          test -n "$OPENCL_SO"
           cmake -S android/app/src/main/cpp -B build-bonsai-jni -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
@@ -83,10 +114,15 @@ jobs:
             -DANDROID_PLATFORM=android-28 \
             -DLLAMA_SOURCE_DIR="$PWD/prism-llama" \
             -DLLAMA_LIBRARY="$PWD/$LLAMA_SO" \
+            -DGGML_LIBRARY="$PWD/$GGML_SO" \
             -DCMAKE_INSTALL_PREFIX="$PWD/bonsai-runtime"
           cmake --build build-bonsai-jni --parallel 2
           cmake --install build-bonsai-jni
+          install -m 0644 "$OPENCL_SO" bonsai-runtime/lib/libggml-opencl.so
+          install -m 0644 opencl-loader-install/lib/libOpenCL.so bonsai-runtime/lib/libOpenCL.so
           test -f bonsai-runtime/lib/libbonsai_jni.so
+          test -f bonsai-runtime/lib/libggml-opencl.so
+          test -f bonsai-runtime/lib/libOpenCL.so
           install -m 0644 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" bonsai-runtime/lib/libc++_shared.so
           test -f bonsai-runtime/lib/libc++_shared.so
           find bonsai-runtime -type f -name '*.so' -print
@@ -101,7 +137,9 @@ jobs:
           Android API: 28
           NDK: 27.2.12479018
           C++ runtime: libc++_shared.so included in lib/
-          Build: Release, shared libraries, KleidiAI enabled, OpenMP disabled
+          Build: Release, shared libraries, KleidiAI enabled, OpenMP disabled, Adreno OpenCL backend enabled
+          OpenCL-Headers: 82f60316cc142e7b21dc1d8983b26de18858fbd9
+          OpenCL ICD Loader: d0be526adb156de7f701024acc811182c984d4c5
           Model target: Ternary Bonsai 2 9B GGUF
           This package is a native runtime component, not an APK and not a standalone installer.
           EOF
@@ -122,8 +160,8 @@ jobs:
       - name: Publish durable runtime release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: bonsai-android-arm64-latest
-          name: Bonsai Android ARM64 runtime
+          tag_name: bonsai-android-arm64-opencl
+          name: Bonsai Android ARM64 OpenCL runtime
           prerelease: true
           make_latest: false
           overwrite_files: true

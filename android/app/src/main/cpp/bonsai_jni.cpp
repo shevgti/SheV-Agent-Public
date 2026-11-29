@@ -1,5 +1,6 @@
 #include <jni.h>
 #include "llama.h"
+#include "ggml-backend.h"
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@ struct BonsaiHandle {
     llama_model * model = nullptr;
     uint32_t context_size = 2048;
     int threads = 4;
+    bool opencl = false;
 };
 
 static void throw_java(JNIEnv * env, const char * message) {
@@ -16,13 +18,28 @@ static void throw_java(JNIEnv * env, const char * message) {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring model_path, jint context_size, jint threads) {
+Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring model_path, jstring runtime_dir, jint context_size, jint threads) {
     const char * path = env->GetStringUTFChars(model_path, nullptr);
     if (!path) return 0;
+    const char * runtime = env->GetStringUTFChars(runtime_dir, nullptr);
+    if (!runtime) { env->ReleaseStringUTFChars(model_path, path); return 0; }
     llama_backend_init();
+    ggml_backend_load_all_from_path(runtime);
+    env->ReleaseStringUTFChars(runtime_dir, runtime);
+    bool has_opencl = false;
+    for (size_t i = 0; i < ggml_backend_reg_count(); ++i) {
+        auto reg = ggml_backend_reg_get(i);
+        const char * name = ggml_backend_reg_name(reg);
+        if (name && std::string(name).find("OPENCL") != std::string::npos && ggml_backend_reg_dev_count(reg) > 0) { has_opencl = true; break; }
+    }
     auto params = llama_model_default_params();
-    params.n_gpu_layers = 0;
+    params.n_gpu_layers = has_opencl ? 99 : 0;
     llama_model * model = llama_model_load_from_file(path, params);
+    if (!model && has_opencl) {
+        params.n_gpu_layers = 0;
+        model = llama_model_load_from_file(path, params);
+        has_opencl = false;
+    }
     env->ReleaseStringUTFChars(model_path, path);
     if (!model) {
         throw_java(env, "Не удалось загрузить веса Bonsai.");
@@ -32,6 +49,7 @@ Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring mod
     handle->model = model;
     handle->context_size = static_cast<uint32_t>(context_size);
     handle->threads = std::max(1, static_cast<int>(threads));
+    handle->opencl = has_opencl;
     return reinterpret_cast<jlong>(handle);
 }
 
