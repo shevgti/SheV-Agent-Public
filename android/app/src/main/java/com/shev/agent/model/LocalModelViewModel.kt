@@ -1183,7 +1183,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -1312,7 +1312,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         summaryThroughMessageId = (summaryRead as? ConversationSummaryRead.Ready)?.throughMessageId,
                         environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                     )
@@ -1500,7 +1500,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = (summaryRead as? ConversationSummaryRead.Ready)?.throughMessageId,
                         environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -1782,7 +1782,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -1860,7 +1860,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -1937,7 +1937,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -2026,7 +2026,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
