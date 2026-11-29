@@ -274,7 +274,13 @@ internal class MegaAgentHarness(
         val answer = if (callsUsed < limits.maxModelCalls) {
             val raw = model.generate(prompt.take(6_500), 220).trim()
             callsUsed++
-            (parseDecision(raw) as? Decision.Final)?.answer ?: raw
+            when (val parsed = parseDecision(raw)) {
+                is Decision.Final -> parsed.answer
+                is Decision.Tool -> ""
+                null -> raw.takeIf {
+                    !it.trimStart().startsWith("{") && !it.trimStart().startsWith("```")
+                }.orEmpty()
+            }
         } else ""
         val safeFallback = buildString {
             append("Не могу подтвердить полное выполнение задачи.")
