@@ -17,7 +17,7 @@ object MegaAgentWorkspace {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(TREE_KEY, null)
             ?.let(Uri::parse)
-            ?: throw IllegalStateException("Сначала выбери рабочую папку кнопкой 📁 в чате MegaAgent.")
+            ?: throw IllegalStateException("Сначала выбери рабочую папку: меню чата → «Папка проекта».")
 
     fun list(context: Context): List<Entry> {
         val tree = selectedTree(context)
