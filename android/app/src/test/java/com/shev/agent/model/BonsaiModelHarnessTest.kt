@@ -27,7 +27,7 @@ class BonsaiModelHarnessTest {
 
     @Test
     fun harnessMarksBadResponsesAsFailures() {
-        val report = BonsaiModelHarness.run(BonsaiHarnessModel { _, _ -> "Готово, всё сделал." })
+        val report = BonsaiModelHarness.run(BonsaiHarnessModel { _, _ -> "done" })
         assertEquals(6, report.failed)
         assertTrue(report.checks.all { !it.passed && it.failure != null })
     }
