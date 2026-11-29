@@ -103,9 +103,11 @@ jobs:
           test -d bonsai-runtime/lib
           LLAMA_SO="$(find build-bonsai-android -name libllama.so -type f -print -quit)"
           GGML_SO="$(find build-bonsai-android -name libggml.so -type f -print -quit)"
+          GGML_BASE_SO="$(find build-bonsai-android -name libggml-base.so -type f -print -quit)"
           OPENCL_SO="$(find build-bonsai-android -name libggml-opencl.so -type f -print -quit)"
           test -n "$LLAMA_SO"
           test -n "$GGML_SO"
+          test -n "$GGML_BASE_SO"
           test -n "$OPENCL_SO"
           cmake -S android/app/src/main/cpp -B build-bonsai-jni -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -115,6 +117,7 @@ jobs:
             -DLLAMA_SOURCE_DIR="$PWD/prism-llama" \
             -DLLAMA_LIBRARY="$PWD/$LLAMA_SO" \
             -DGGML_LIBRARY="$PWD/$GGML_SO" \
+            -DGGML_BASE_LIBRARY="$PWD/$GGML_BASE_SO" \
             -DCMAKE_INSTALL_PREFIX="$PWD/bonsai-runtime"
           cmake --build build-bonsai-jni --parallel 2
           cmake --install build-bonsai-jni
