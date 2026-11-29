@@ -2,6 +2,9 @@
 #include "llama.h"
 #include "ggml-backend.h"
 #include <algorithm>
+#include <cctype>
+#include <mutex>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -10,7 +13,17 @@ struct BonsaiHandle {
     uint32_t context_size = 2048;
     int threads = 4;
     bool opencl = false;
+    std::string acceleration_status;
 };
+
+static std::mutex model_log_mutex;
+static std::string model_load_log;
+
+static void capture_model_log(enum ggml_log_level, const char * message, void *) {
+    if (!message) return;
+    std::lock_guard<std::mutex> lock(model_log_mutex);
+    model_load_log.append(message);
+}
 
 static void throw_java(JNIEnv * env, const char * message) {
     jclass type = env->FindClass("java/lang/IllegalStateException");
@@ -30,10 +43,19 @@ Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring mod
     for (size_t i = 0; i < ggml_backend_reg_count(); ++i) {
         auto reg = ggml_backend_reg_get(i);
         const char * name = ggml_backend_reg_name(reg);
-        if (name && std::string(name).find("OPENCL") != std::string::npos && ggml_backend_reg_dev_count(reg) > 0) { has_opencl = true; break; }
+        if (!name || ggml_backend_reg_dev_count(reg) <= 0) continue;
+        std::string normalized(name);
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+            [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+        if (normalized.find("OPENCL") != std::string::npos) { has_opencl = true; break; }
     }
+    {
+        std::lock_guard<std::mutex> lock(model_log_mutex);
+        model_load_log.clear();
+    }
+    llama_log_set(capture_model_log, nullptr);
     auto params = llama_model_default_params();
-    params.n_gpu_layers = has_opencl ? 99 : 0;
+    params.n_gpu_layers = has_opencl ? -1 : 0;
     llama_model * model = llama_model_load_from_file(path, params);
     if (!model && has_opencl) {
         params.n_gpu_layers = 0;
@@ -50,6 +72,22 @@ Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring mod
     handle->context_size = static_cast<uint32_t>(context_size);
     handle->threads = std::max(1, static_cast<int>(threads));
     handle->opencl = has_opencl;
+    std::string load_log;
+    {
+        std::lock_guard<std::mutex> lock(model_log_mutex);
+        load_log = model_load_log;
+    }
+    std::smatch offload_match;
+    const std::regex offload_pattern("offloaded ([0-9]+)/([0-9]+) layers to GPU");
+    if (std::regex_search(load_log, offload_match, offload_pattern)) {
+        handle->acceleration_status = "GPU OpenCL: выгружено " + offload_match[1].str() + "/" +
+            offload_match[2].str() + " слоёв; CPU-потоков: " + std::to_string(handle->threads);
+    } else if (has_opencl) {
+        handle->acceleration_status = "OpenCL-устройство найдено, но выгрузка слоёв модели на GPU не подтверждена; CPU-потоков: " +
+            std::to_string(handle->threads) + ". Возможна несовместимость квантования.";
+    } else {
+        handle->acceleration_status = "CPU-режим: OpenCL GPU недоступен; CPU-потоков: " + std::to_string(handle->threads);
+    }
     return reinterpret_cast<jlong>(handle);
 }
 
@@ -134,6 +172,13 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         return nullptr;
     }
     return env->NewStringUTF(result.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_shev_agent_model_BonsaiJni_nativeRuntimeInfo(JNIEnv * env, jclass, jlong raw) {
+    auto * handle = reinterpret_cast<BonsaiHandle *>(raw);
+    if (!handle) return env->NewStringUTF("Bonsai runtime не загружен.");
+    return env->NewStringUTF(handle->acceleration_status.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL
