@@ -299,7 +299,7 @@ class ModelStore(context: Context) {
         const val READ_TIMEOUT_MS = 30_000
         const val BUFFER_SIZE = 256 * 1024
         const val MAX_IMPORT_BYTES = 4L * 1024L * 1024L * 1024L
-        const val MODEL_SIZE_BYTES = 2_580_000_000L
+        const val MODEL_SIZE_BYTES = 3_659_530_240L
         const val STORAGE_RESERVE_BYTES = 512L * 1024L * 1024L
         const val HTTP_RANGE_NOT_SATISFIABLE = 416
         const val MAX_REDIRECTS = 5
