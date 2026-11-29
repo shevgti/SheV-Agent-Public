@@ -35,14 +35,14 @@ class ModelStore(context: Context) {
     private val modelDirectory = File(appContext.filesDir, "models")
 
     suspend fun findVerifiedModel(
-        spec: ModelArtifactSpec = ModelArtifactSpec.GEMMA_4_E2B_IT
+        spec: ModelArtifactSpec = ModelArtifactSpec.GEMMA_4_E4B_IT
     ): File? = withContext(Dispatchers.IO) {
         val candidate = File(modelDirectory, spec.fileName)
         candidate.takeIf { it.isFile && sha256(it) == spec.sha256 }
     }
 
     /** Remove the pinned Gemma artifact and any interrupted download/import files. */
-    suspend fun deleteModel(spec: ModelArtifactSpec = ModelArtifactSpec.GEMMA_4_E2B_IT) = withContext(Dispatchers.IO) {
+    suspend fun deleteModel(spec: ModelArtifactSpec = ModelArtifactSpec.GEMMA_4_E4B_IT) = withContext(Dispatchers.IO) {
         val targets = listOf(
             File(modelDirectory, spec.fileName),
             File(modelDirectory, "${spec.fileName}.part"),
@@ -62,7 +62,7 @@ class ModelStore(context: Context) {
      */
     suspend fun importModel(
         source: Uri,
-        spec: ModelArtifactSpec = ModelArtifactSpec.GEMMA_4_E2B_IT,
+        spec: ModelArtifactSpec = ModelArtifactSpec.GEMMA_4_E4B_IT,
         onProgress: (ModelDownloadProgress) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
@@ -121,7 +121,7 @@ class ModelStore(context: Context) {
     }
 
     suspend fun download(
-        spec: ModelArtifactSpec = ModelArtifactSpec.GEMMA_4_E2B_IT,
+        spec: ModelArtifactSpec = ModelArtifactSpec.GEMMA_4_E4B_IT,
         onProgress: (ModelDownloadProgress) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
