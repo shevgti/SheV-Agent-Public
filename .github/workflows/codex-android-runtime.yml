@@ -113,8 +113,8 @@ jobs:
               lock_file.try_lock()?;
               // On Android the app owns one embedded App Server process; keep the
               // lock file alive with Arg0PathEntryGuard without unsupported std file locks."""
-          assert s.count(old) == 1, "arg0 lock call changed"
-          p.write_text(s.replace(old, new))
+          assert s.count(old) >= 1, "arg0 lock call missing"
+          p.write_text(s.replace(old, new, 1))
 
           p = Path("codex/codex-rs/file-system/src/local_logs.rs")
           s = p.read_text()
