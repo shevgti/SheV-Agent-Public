@@ -115,8 +115,19 @@ internal class MegaAgentHarness(
             if (decision == null) {
                 // Natural language is acceptable for ordinary chat, but never as proof
                 // that a requested device, browser, network or file action happened.
-                if (observations.isEmpty() && tools.isEmpty()) {
+                if (observations.isEmpty() && tools.isEmpty() && !requiresToolEvidence(boundedRequest)) {
                     return Report(lastModelText, Phase.COMPLETED, modelCalls, toolCalls, emptyList())
+                }
+                if (observations.isEmpty() && tools.isEmpty() && requiresToolEvidence(boundedRequest)) {
+                    return finalizeFromEvidence(
+                        request = boundedRequest,
+                        observations = observations,
+                        modelCalls = modelCalls,
+                        toolCalls = toolCalls,
+                        blockedReason = "Для этой задачи нет доступного зарегистрированного инструмента.",
+                        candidateAnswer = lastModelText,
+                        onProgress = onProgress
+                    )
                 }
                 if (!malformedRepairUsed && requiresToolEvidence(boundedRequest)) {
                     malformedRepairUsed = true
