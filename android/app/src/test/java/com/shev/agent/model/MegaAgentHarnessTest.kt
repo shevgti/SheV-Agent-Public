@@ -11,6 +11,7 @@ import com.shev.agent.tools.ToolInputType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.CancellationException
 import org.junit.Test
 
 class MegaAgentHarnessTest {
@@ -190,6 +191,25 @@ class MegaAgentHarnessTest {
         assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
         assertTrue(report.answer.contains("COMPLETED_UNVERIFIED"))
         assertFalse(report.answer.contains("Файл точно создан"))
+    }
+
+    @Test
+    fun propagatesCancellationInsteadOfConvertingItToToolFailure() {
+        var cancelled = false
+        kotlinx.coroutines.runBlocking {
+            try {
+                MegaAgentHarness(
+                    BonsaiHarnessModel { _, _ ->
+                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"test"}}"""
+                    },
+                    listOf(searchTool),
+                    executeTool = { throw CancellationException("cancelled by caller") }
+                ).run("Найди информацию.")
+            } catch (_: CancellationException) {
+                cancelled = true
+            }
+        }
+        assertTrue(cancelled)
     }
 
     @Test
