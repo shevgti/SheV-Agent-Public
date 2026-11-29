@@ -79,7 +79,7 @@ Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring mod
     }
     std::smatch offload_match;
     const std::regex offload_pattern("offloaded ([0-9]+)/([0-9]+) layers to GPU");
-    if (std::regex_search(load_log, offload_match, offload_pattern)) {
+    if (has_opencl && std::regex_search(load_log, offload_match, offload_pattern)) {
         handle->acceleration_status = "GPU OpenCL: выгружено " + offload_match[1].str() + "/" +
             offload_match[2].str() + " слоёв; CPU-потоков: " + std::to_string(handle->threads);
     } else if (has_opencl) {
