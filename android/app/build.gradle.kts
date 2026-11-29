@@ -44,7 +44,7 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
             setRequestProperty("User-Agent", "MegaAgent-Android-Build")
         }
         val expectedSha256 = checksumConnection.inputStream.bufferedReader().use { it.readText() }
-            .trim().substringBefore(Regex("\\s+"))
+            .trim().split(Regex("\\s+")).first()
         checksumConnection.disconnect()
         check(expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) {
             "Pinned OpenCL runtime checksum asset is invalid."
