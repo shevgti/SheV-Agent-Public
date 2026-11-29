@@ -940,13 +940,17 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     descriptors = emptyList()
                     skills = ""
                 }
-                val harness = MegaAgentHarness(backend, descriptors) { request ->
-                    val activeExecutor = executor
-                        ?: throw IllegalStateException("Инструменты не инициализированы для обычного диалога.")
-                    val activeContext = context
-                        ?: throw IllegalStateException("Контекст разрешений не инициализирован для обычного диалога.")
-                    activeExecutor.executeSuspending(request, activeContext)
-                }
+                val harness = MegaAgentHarness(
+                    model = backend,
+                    tools = descriptors,
+                    executeTool = { request: AgentToolRequest ->
+                        val activeExecutor = executor
+                            ?: throw IllegalStateException("Инструменты не инициализированы для обычного диалога.")
+                        val activeContext = context
+                            ?: throw IllegalStateException("Контекст разрешений не инициализирован для обычного диалога.")
+                        activeExecutor.executeSuspending(request, activeContext)
+                    }
+                )
                 val answer = harness.run(
                     request = message,
                     conversationContext = conversationContext,
