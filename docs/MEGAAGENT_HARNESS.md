@@ -31,7 +31,7 @@ The harness is MegaAgent's own runtime control layer around the local Bonsai mod
 Default conversational limits:
 - up to 8 model calls;
 - up to 5 tool steps;
-- 256 generated tokens per call;
+- up to 768 generated tokens per harness call; ordinary chat uses a 1,024-token generation budget;
 - bounded request, context, skill and tool-output text;
 - 30-second tool timeout (configurable within 1–120 seconds).
 
