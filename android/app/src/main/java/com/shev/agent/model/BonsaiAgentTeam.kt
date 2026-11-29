@@ -68,7 +68,7 @@ internal class BonsaiAgentTeam(
             limits = MegaAgentHarness.Limits(
                 maxModelCalls = 8,
                 maxToolSteps = 5,
-                maxTokensPerCall = 256,
+                maxTokensPerCall = 768,
                 maxRequestChars = 1_400,
                 maxContextChars = 1_100,
                 maxToolOutputChars = 1_000
