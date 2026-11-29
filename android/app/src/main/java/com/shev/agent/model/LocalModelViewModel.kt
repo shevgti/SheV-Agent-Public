@@ -806,7 +806,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /** Runs the repeatable Bonsai 4B quality harness against the already-loaded model. */
-    suspend fun runBonsaiModelHarness(): BonsaiModelHarness.Report = withContext(Dispatchers.IO) {
+    internal suspend fun runBonsaiModelHarness(): BonsaiModelHarness.Report = withContext(Dispatchers.IO) {
         check(!mutableState.value.busy) { "Модель уже выполняет другую задачу." }
         val backend = bonsaiBackend ?: throw IllegalStateException("Сначала запусти Bonsai 4B.")
         mutableState.update { it.copy(busy = true, error = null, bonsaiStage = "Проверяю Bonsai 4B…") }
