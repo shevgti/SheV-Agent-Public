@@ -12,7 +12,7 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
         }
 
     @Synchronized
-    fun generate(prompt: String, maxTokens: Int = 256): String {
+    override fun generate(prompt: String, maxTokens: Int): String {
         check(handle != 0L) { "Bonsai backend is closed." }
         require(prompt.isNotBlank())
         // Qwen3.5 chat format: separate system/user roles and explicitly disable
