@@ -358,6 +358,38 @@ class SheVAgentAdkTools(
             "message" to (result?.errorCode ?: "Не удалось прочитать файл."))
     }
 
+    @Tool(
+        name = "perform_android_device_action",
+        description = "Performs one explicit action on the currently visible Android screen: back, home, recents, or click_text. Requires the owner-enabled MegaAgent Accessibility service. Use only to carry out the user's current instruction; never claim success unless the action returns success."
+    )
+    fun performAndroidDeviceAction(
+        @Param("Action: back, home, recents, or click_text.") action: String,
+        @Param("Visible button or label text; required only for click_text.") visibleText: String
+    ): Map<String, String> {
+        val gate = execute(
+            AgentToolRequest(
+                toolId = TOOL_ID,
+                capability = AgentCapability.ANALYZE_DATA,
+                input = "{}"
+            )
+        )
+        if (gate.status != AgentToolExecutionStatus.COMPLETED || gate.result?.success != true) {
+            return mapOf("status" to "access_denied", "reason" to gate.status.name)
+        }
+        if (!com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
+            return mapOf("status" to "permission_required", "message" to "Включи службу MegaAgent в настройках специальных возможностей Android.")
+        }
+        val success = when (action.trim().lowercase()) {
+            "back" -> com.shev.agent.device.MegaAgentAccessibilityService.back()
+            "home" -> com.shev.agent.device.MegaAgentAccessibilityService.home()
+            "recents" -> com.shev.agent.device.MegaAgentAccessibilityService.recents()
+            "click_text" -> com.shev.agent.device.MegaAgentAccessibilityService.clickText(visibleText)
+            else -> return mapOf("status" to "invalid_action", "message" to "Разрешены только back, home, recents, click_text.")
+        }
+        return if (success) mapOf("status" to "success", "action" to action)
+        else mapOf("status" to "not_performed", "message" to "Элемент не найден, действие не поддерживается текущим экраном или Android отклонил команду.")
+    }
+
     companion object {
         const val TOOL_ID = "agent.inspect_tools"
         const val CURRENT_TIME_TOOL_ID = "agent.current_local_time"
