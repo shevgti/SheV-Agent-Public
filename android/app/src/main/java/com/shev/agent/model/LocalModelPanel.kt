@@ -118,6 +118,7 @@ fun LocalModelPanel(
     var lastSpokenMessageIndex by remember { mutableStateOf(-1) }
     var showVoicePicker by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var bonsaiHarnessReport by remember { mutableStateOf<String?>(null) }
     var showAppMenu by remember { mutableStateOf(false) }
     val agentTeamPrefs = remember(context) { context.getSharedPreferences("shev_agent_team", android.content.Context.MODE_PRIVATE) }
     var enabledAgentRoles by remember { mutableStateOf(agentTeamPrefs.getStringSet("enabled_roles", null)?.toSet() ?: setOf("shev_researcher", "shev_planner", "shev_engineer", "shev_reviewer", "shev_executor")) }
@@ -386,6 +387,22 @@ fun LocalModelPanel(
                                 } else {
                                     Button(onClick = viewModel::selectBonsaiModel, modifier = Modifier.fillMaxWidth()) {
                                         Text(if (state.useBonsai) "Bonsai выбрана для чата" else "Выбрать Bonsai для чата")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                bonsaiHarnessReport = runCatching {
+                                                    viewModel.runBonsaiModelHarness().toRussianSummary()
+                                                }.getOrElse { "Проверка не выполнена: ${it.message ?: "ошибка"}" }
+                                            }
+                                        },
+                                        enabled = !state.busy,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Проверить Bonsai 4B · 6 тестов") }
+                                    bonsaiHarnessReport?.let { report ->
+                                        SelectionContainer {
+                                            Text(report, style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                 }
                                 Text(state.deviceSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
