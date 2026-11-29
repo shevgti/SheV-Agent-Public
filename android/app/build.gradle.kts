@@ -23,9 +23,8 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
     val outputDirectory = bonsaiRuntimeJniDir.get().asFile
     outputs.dir(outputDirectory)
     doLast {
-        val runtimeTag = "bonsai-android-arm64-latest"
+        val runtimeTag = "bonsai-android-arm64-opencl"
         val archiveName = "bonsai-llama-android-arm64.zip"
-        val expectedSha256 = "0210059128ea3f3f3cfc979715816eac0a0157249a6168e420849702a8700095"
         val archive = layout.buildDirectory.file("downloads/$archiveName").get().asFile
         archive.parentFile.mkdirs()
         if (!archive.isFile) {
@@ -39,6 +38,17 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
                 archive.outputStream().buffered().use { output -> input.copyTo(output) }
             }
         }
+        val checksumConnection = (URI("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName.sha256").toURL().openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30_000
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", "MegaAgent-Android-Build")
+        }
+        val expectedSha256 = checksumConnection.inputStream.bufferedReader().use { it.readText() }
+            .trim().substringBefore(Regex("\\s+"))
+        checksumConnection.disconnect()
+        check(expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) {
+            "Pinned OpenCL runtime checksum asset is invalid."
+        }
         val digest = MessageDigest.getInstance("SHA-256")
         archive.inputStream().buffered().use { input ->
             val buffer = ByteArray(1024 * 1024)
@@ -50,7 +60,7 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
         }
         val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
         check(actualSha256 == expectedSha256) {
-            "Pinned Bonsai ARM64 runtime checksum mismatch: $actualSha256"
+            "Bonsai OpenCL ARM64 runtime checksum mismatch: $actualSha256"
         }
         outputDirectory.deleteRecursively()
         val arm64Directory = outputDirectory.resolve("arm64-v8a")
