@@ -1,13 +1,11 @@
 name: Publish SheV Agent update
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Codex App Server Android cross-build"]
+    types: [completed]
     branches:
       - "megaagent/bonsai-4b-mobile"
-    paths:
-      - "android/**"
-      - ".github/workflows/publish-update.yml"
-  workflow_dispatch:
 permissions:
   contents: write
   actions: read
@@ -19,7 +17,7 @@ concurrency:
 jobs:
   release:
     name: Build and publish installable APK
-    if: github.ref == 'refs/heads/megaagent/bonsai-4b-mobile'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'megaagent/bonsai-4b-mobile' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
