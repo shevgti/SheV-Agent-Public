@@ -48,9 +48,13 @@ class MegaAgentAccessibilityService : AccessibilityService() {
 
     fun visibleUiSnapshot(maxNodes: Int = 120): List<String> {
         val root = rootInActiveWindow ?: return emptyList()
-        val output = ArrayList<String>()
-        collectVisibleText(root, output, maxNodes.coerceIn(1, 300))
-        return output
+        return try {
+            val output = ArrayList<String>()
+            collectVisibleText(root, output, maxNodes.coerceIn(1, 300))
+            output
+        } finally {
+            root.recycle()
+        }
     }
 
     fun tap(x: Float, y: Float): Boolean {
@@ -67,26 +71,34 @@ class MegaAgentAccessibilityService : AccessibilityService() {
     /** Clicks a visible, non-sensitive UI element by its displayed text or content description. */
     fun clickVisibleText(target: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        return clickMatchingNode(root, target.trim())
+        return try {
+            clickMatchingNode(root, target.trim())
+        } finally {
+            root.recycle()
+        }
     }
 
     /** Types only into the currently focused, non-password editable field. */
     fun typeIntoFocusedField(value: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         return try {
-            if (!focused.isEditable || focused.isPassword) {
-                false
-            } else {
-                focused.performAction(
-                    AccessibilityNodeInfo.ACTION_SET_TEXT,
-                    Bundle().apply {
-                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-                    }
-                )
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+            try {
+                if (!focused.isEditable || focused.isPassword) {
+                    false
+                } else {
+                    focused.performAction(
+                        AccessibilityNodeInfo.ACTION_SET_TEXT,
+                        Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                        }
+                    )
+                }
+            } finally {
+                focused.recycle()
             }
         } finally {
-            focused.recycle()
+            root.recycle()
         }
     }
 
