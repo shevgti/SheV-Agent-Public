@@ -63,14 +63,23 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
                     "Bonsai runtime archive contains an unsafe path."
                 }
                 if (!entry.isDirectory && relative.startsWith("lib/") && relative.endsWith(".so")) {
-                    val destination = arm64Directory.resolve(relative.substringAfterLast('/'))
-                    destination.outputStream().buffered().use { output -> zip.copyTo(output) }
+                    val libraryName = relative.substringAfterLast('/')
+                    // The app already ships its canonical NDK C++ runtime in src/main/jniLibs.
+                    // Do not extract a second copy from Bonsai: AGP rejects duplicate JNI paths.
+                    val appLibcxx = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libc++_shared.so").asFile
+                    if (libraryName != "libc++_shared.so" || !appLibcxx.isFile) {
+                        val destination = arm64Directory.resolve(libraryName)
+                        destination.outputStream().buffered().use { output -> zip.copyTo(output) }
+                    }
                 }
                 zip.closeEntry()
             }
         }
+        val appLibcxx = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libc++_shared.so").asFile
+        check(appLibcxx.isFile || arm64Directory.resolve("libc++_shared.so").isFile) {
+            "Bonsai runtime and app are both missing libc++_shared.so."
+        }
         listOf(
-            "libc++_shared.so",
             "libggml-base.so",
             "libggml-cpu.so",
             "libggml.so",
