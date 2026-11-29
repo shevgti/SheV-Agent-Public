@@ -121,7 +121,7 @@ class MegaAgentHarnessTest {
 
         assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
         assertFalse(report.answer.contains("Галерея открыта"))
-        assertTrue(report.answer.contains("нет доступного зарегистрированного инструмента"))
+        assertTrue(report.answer.contains("Модель не вызвала инструмент"))
     }
 
     @Test
