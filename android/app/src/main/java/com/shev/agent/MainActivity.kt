@@ -53,6 +53,7 @@ import com.shev.agent.model.LocalModelPanel
 import com.shev.agent.model.LocalModelViewModel
 import com.shev.agent.tools.GitHubAuthCard
 import com.shev.agent.tools.ToolWorkshopScreen
+import com.shev.agent.updates.ReleaseUpdateCard
 import android.widget.Toast
 import kotlinx.coroutines.launch
 
@@ -572,6 +573,18 @@ private fun SettingsScreen(
             "Дополнительные подключения, инструменты и библиотека навыков.",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Card {
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Text("Обновление приложения", style = MaterialTheme.typography.titleMedium)
+                ReleaseUpdateCard()
+            }
+        }
+        Card {
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Text("Разрешения устройства", style = MaterialTheme.typography.titleMedium)
+                PermissionDashboard()
+            }
+        }
         Card {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 TextButton(onClick = { showSkills = !showSkills }) {
