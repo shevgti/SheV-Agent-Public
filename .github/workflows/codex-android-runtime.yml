@@ -119,44 +119,10 @@ jobs:
           p = Path("codex/codex-rs/file-system/src/local_logs.rs")
           s = p.read_text()
           s = s.replace("#[cfg(unix)]\n    _cleanup_lock: std::fs::File,", "#[cfg(all(unix, not(target_os = \"android\")))]\n    _cleanup_lock: std::fs::File,")
-          old = """                    #[cfg(unix)]
-                    let directory = {
-                        use std::os::unix::fs::MetadataExt;
-
-                        let directory = std::fs::File::open(&path)?;
-                        directory.try_lock_shared()?;
-                        let locked = directory.metadata()?;
-                        let current = std::fs::metadata(&path)?;
-                        if !locked.is_dir()
-                            || (current.dev(), current.ino()) != (locked.dev(), locked.ino())
-                        {
-                            return Err(io::Error::new(
-                                io::ErrorKind::NotFound,
-                                "log directory changed during initialization",
-                            ));
-                        }
-                        directory
-                    };"""
-          new = """                    #[cfg(all(unix, not(target_os = "android")))]
-                    let directory = {
-                        use std::os::unix::fs::MetadataExt;
-
-                        let directory = std::fs::File::open(&path)?;
-                        directory.try_lock_shared()?;
-                        let locked = directory.metadata()?;
-                        let current = std::fs::metadata(&path)?;
-                        if !locked.is_dir()
-                            || (current.dev(), current.ino()) != (locked.dev(), locked.ino())
-                        {
-                            return Err(io::Error::new(
-                                io::ErrorKind::NotFound,
-                                "log directory changed during initialization",
-                            ));
-                        }
-                        directory
-                    };"""
-          assert s.count(old) == 1, "local log shared lock block changed"
-          s = s.replace(old, new)
+          pattern = r"(?m)^([ \\t]*)#\\[cfg\\(unix\\)\\]\\n\\1let directory = \\{"
+          replacement = r'\\1#[cfg(all(unix, not(target_os = "android")))]\\n\\1let directory = {'
+          s, count = re.subn(pattern, replacement, s)
+          assert count == 1, f"expected one local-log directory lock cfg, found {count}"
           s = s.replace("#[cfg(unix)]\n                        _cleanup_lock: directory,", "#[cfg(all(unix, not(target_os = \"android\")))]\n                        _cleanup_lock: directory,")
           p.write_text(s)
 
@@ -184,8 +150,8 @@ jobs:
           """
           assert s.count(marker) == 1, "writer lock insertion point changed"
           s = s.replace(marker, helpers)
-          s = re.sub(r"([A-Za-z_][A-Za-z0-9_]*)\.try_lock_shared\(\)", r"try_lock_shared(&\\1)", s)
-          s = re.sub(r"([A-Za-z_][A-Za-z0-9_]*)\.try_lock\(\)", r"try_lock_exclusive(&\\1)", s)
+          s = re.sub(r"([A-Za-z_][A-Za-z0-9_]*)\.try_lock_shared\(\)", r"try_lock_shared(&\1)", s)
+          s = re.sub(r"([A-Za-z_][A-Za-z0-9_]*)\.try_lock\(\)", r"try_lock_exclusive(&\1)", s)
           assert ".try_lock()" not in s and ".try_lock_shared()" not in s, "unexpected unpatched writer lock call remains"
           p.write_text(s)
           PY
