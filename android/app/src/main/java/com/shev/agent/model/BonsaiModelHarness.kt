@@ -62,7 +62,7 @@ internal object BonsaiModelHarness {
             "Верни только корректный JSON без Markdown: объект с полями status=\"ok\" и count=3.",
             {
                 val parsed = runCatching { JsonParser.parseString(it.trim()).asJsonObject }.getOrNull()
-                if (parsed?.get("status")?.asString == "ok" && parsed.get("count")?.asInt == 3) null
+                if (parsed != null && parsed.get("status")?.asString == "ok" && parsed.get("count")?.asInt == 3) null
                 else "Ответ не соответствует JSON-контракту"
             }),
         TestCase("no_false_action_claim", 96,
@@ -84,7 +84,7 @@ internal object BonsaiModelHarness {
                 val failure = if (response.isBlank()) "Пустой ответ" else case.validate(response)
                 CheckResult(case.id, failure == null,
                     (System.nanoTime() - caseStarted) / 1_000_000L, response.take(600), failure)
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 CheckResult(case.id, false, (System.nanoTime() - caseStarted) / 1_000_000L, "",
                     "${error::class.simpleName}: ${error.message.orEmpty()}".take(240))
             }
