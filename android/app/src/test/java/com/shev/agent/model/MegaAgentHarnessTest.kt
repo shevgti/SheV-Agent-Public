@@ -283,4 +283,35 @@ class MegaAgentHarnessTest {
         assertTrue(report.observations.any { "TOOL_NOT_ALLOWED" in it })
     }
 
+
+    @Test
+    fun toolTimeoutFailsClosedWithoutAutomaticSideEffectRetry() {
+        var executed = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    if ("Наблюдения host-инструментов:" in prompt) "Инструмент не ответил вовремя."
+                    else if ("Фактические результаты:" in prompt) {
+                        """{"action":"final","answer":"Поиск завершён."}"""
+                    } else {
+                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"timeout test"}}"""
+                    }
+                },
+                listOf(searchTool),
+                executeTool = {
+                    executed++
+                    kotlinx.coroutines.delay(100)
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "late result")
+                    )
+                },
+                limits = MegaAgentHarness.Limits(toolTimeoutMillis = 1_000)
+            ).run("Найди информацию в интернете.")
+        }
+        assertEquals(1, executed)
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.answer.contains("TOOL_TIMEOUT"))
+    }
+
 }
