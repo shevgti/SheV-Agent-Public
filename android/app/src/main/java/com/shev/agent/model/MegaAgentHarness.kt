@@ -237,14 +237,14 @@ internal class MegaAgentHarness(
                     val requiresReadBack = decision.capability.risk == com.shev.agent.CapabilityRisk.HIGH ||
                         decision.capability.risk == com.shev.agent.CapabilityRisk.CRITICAL
                     val independentlyVerified = !requiresReadBack || result.postconditionEvidence?.verified == true
-                    if (operationSucceeded && !independentlyVerified) {
-                        payload.plus(" [действие не подтверждено независимой проверкой состояния]")
-                    }
+                    val observedPayload = if (operationSucceeded && !independentlyVerified) {
+                        payload + " [действие не подтверждено независимой проверкой состояния]"
+                    } else payload
                     observations += Observation(
                         decision.id,
                         if (operationSucceeded && !independentlyVerified) "COMPLETED_UNVERIFIED" else result.status.name,
                         operationSucceeded && independentlyVerified,
-                        payload
+                        observedPayload
                     )
                     nextPrompt = continuationPrompt(boundedRequest, catalog, observations)
                 }
