@@ -26,7 +26,8 @@ internal class BonsaiAgentTeam(
         AgentCapability.ANALYZE_DATA,
         AgentCapability.READ_LOCAL_DATA,
         AgentCapability.READ_REMOTE_DATA,
-        AgentCapability.CREATE_DRAFT
+        AgentCapability.CREATE_DRAFT,
+        AgentCapability.CONTROL_VISIBLE_UI
     )
 
     suspend fun answer(
@@ -89,7 +90,10 @@ internal class BonsaiAgentTeam(
             "список файлов", "в интернете", "в сети", "погода", "курс валют", "забронируй",
             "отправь", "создай файл", "измени файл", "исправь", "разработ", "собери",
             "запусти тест", "протестируй", "обнови приложение", "установи приложение",
-            "посмотри на экране", "сделай задачу", "выполни задачу"
+            "посмотри на экране", "сделай задачу", "выполни задачу",
+            "нажми", "кликни", "введи текст", "напечатай", "назад", "домой",
+            "что умеешь", "какие у тебя возможности", "какие инструменты", "ты текстовый агент",
+            "управляй телефоном", "управлять телефоном", "есть ли доступ"
         ).any { it in text }
         val multiStepIntent = listOf(
             "исслед", "сравн", "спроект", "архитект", "составь план", "проанализ",
