@@ -232,10 +232,18 @@ internal class MegaAgentHarness(
                         }
                         if (isBlank()) append("Инструмент не вернул подтверждённый результат.")
                     }
+                    val operationSucceeded =
+                        result.status == AgentToolExecutionStatus.COMPLETED && result.result?.success == true
+                    val requiresReadBack = decision.capability.risk == com.shev.agent.CapabilityRisk.HIGH ||
+                        decision.capability.risk == com.shev.agent.CapabilityRisk.CRITICAL
+                    val independentlyVerified = !requiresReadBack || result.postconditionEvidence?.verified == true
+                    if (operationSucceeded && !independentlyVerified) {
+                        payload.plus(" [действие не подтверждено независимой проверкой состояния]")
+                    }
                     observations += Observation(
                         decision.id,
-                        result.status.name,
-                        result.status == AgentToolExecutionStatus.COMPLETED && result.result?.success == true,
+                        if (operationSucceeded && !independentlyVerified) "COMPLETED_UNVERIFIED" else result.status.name,
+                        operationSucceeded && independentlyVerified,
                         payload
                     )
                     nextPrompt = continuationPrompt(boundedRequest, catalog, observations)
