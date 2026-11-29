@@ -108,6 +108,53 @@ class MegaAgentHarnessTest {
     }
 
     @Test
+    fun cannotClaimDeviceActionWhenNoToolIsAvailable() {
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { _, _ ->
+                    """{"action":"final","answer":"Галерея открыта."}"""
+                },
+                emptyList()
+            ) { error("No tools are registered") }
+                .run("Открой галерею.")
+        }
+
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertFalse(report.answer.contains("Галерея открыта"))
+        assertTrue(report.answer.contains("нет доступного зарегистрированного инструмента"))
+    }
+
+    @Test
+    fun failedToolResultIsExplicitlyReportedEvenIfModelClaimsSuccess() {
+        var modelTurn = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    modelTurn++
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Всё успешно выполнено."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Поиск завершён успешно."}"""
+                        else ->
+                            """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"test"}}"""
+                    }
+                },
+                listOf(searchTool),
+                executeTool = {
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.ACCESS_DENIED,
+                        AgentToolResult(false, "Нет разрешения", "ACCESS_DENIED")
+                    )
+                }
+            ).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.answer.contains("Не выполнено или не подтверждено"))
+        assertTrue(report.answer.contains("ACCESS_DENIED"))
+    }
+
+    @Test
     fun ordinaryConversationCanReturnWithoutTools() {
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
