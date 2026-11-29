@@ -243,7 +243,7 @@ internal class MegaAgentHarness(
         return finalizeFromEvidence(
             request = boundedRequest,
             observations = observations,
-            modelCalls = callsUsed,
+            modelCalls = modelCalls,
             toolCalls = toolCalls,
             blockedReason = "Исчерпан бюджет вызовов модели.",
             onProgress = onProgress
@@ -290,7 +290,7 @@ internal class MegaAgentHarness(
         return Report(
             answer = finalAnswer,
             phase = Phase.COMPLETED,
-            modelCalls = modelCalls,
+            modelCalls = callsUsed,
             toolCalls = toolCalls,
             observations = observations.map { it.render() },
             blockedReason = blockedReason
