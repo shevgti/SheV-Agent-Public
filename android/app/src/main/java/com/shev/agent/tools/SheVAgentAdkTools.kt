@@ -366,28 +366,23 @@ class SheVAgentAdkTools(
         @Param("Action: back, home, recents, or click_text.") action: String,
         @Param("Visible button or label text; required only for click_text.") visibleText: String
     ): Map<String, String> {
-        val gate = execute(
+        val execution = execute(
             AgentToolRequest(
-                toolId = TOOL_ID,
+                toolId = DEVICE_ACTION_TOOL_ID,
                 capability = AgentCapability.ANALYZE_DATA,
-                input = "{}"
+                input = Gson().toJson(mapOf("action" to action, "visibleText" to visibleText))
             )
         )
-        if (gate.status != AgentToolExecutionStatus.COMPLETED || gate.result?.success != true) {
-            return mapOf("status" to "access_denied", "reason" to gate.status.name)
+        val result = execution.result
+        return if (execution.status == AgentToolExecutionStatus.COMPLETED && result?.success == true) {
+            mapOf("status" to "success", "message" to result.output)
+        } else {
+            mapOf(
+                "status" to if (result?.errorCode == "ACCESSIBILITY_DISABLED") "permission_required" else "not_performed",
+                "reason" to (result?.errorCode ?: execution.status.name),
+                "message" to (result?.output ?: "Действие не выполнено.")
+            )
         }
-        if (!com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
-            return mapOf("status" to "permission_required", "message" to "Включи службу MegaAgent в настройках специальных возможностей Android.")
-        }
-        val success = when (action.trim().lowercase()) {
-            "back" -> com.shev.agent.device.MegaAgentAccessibilityService.back()
-            "home" -> com.shev.agent.device.MegaAgentAccessibilityService.home()
-            "recents" -> com.shev.agent.device.MegaAgentAccessibilityService.recents()
-            "click_text" -> com.shev.agent.device.MegaAgentAccessibilityService.clickText(visibleText)
-            else -> return mapOf("status" to "invalid_action", "message" to "Разрешены только back, home, recents, click_text.")
-        }
-        return if (success) mapOf("status" to "success", "action" to action)
-        else mapOf("status" to "not_performed", "message" to "Элемент не найден, действие не поддерживается текущим экраном или Android отклонил команду.")
     }
 
     companion object {
@@ -400,6 +395,7 @@ class SheVAgentAdkTools(
         const val LIST_WORKSPACE_FILES_ID = "device.list_workspace_files"
         const val READ_WORKSPACE_FILE_ID = "device.read_workspace_file"
         const val INSPECT_VISIBLE_SCREEN_ID = "device.inspect_visible_screen"
+        const val DEVICE_ACTION_TOOL_ID = "device.perform_android_action"
         const val OPEN_GALLERY_TOOL_ID = "device.open_gallery"
         const val BROWSER_COMMAND_TOOL_ID = "browser.agent_command"
     }
