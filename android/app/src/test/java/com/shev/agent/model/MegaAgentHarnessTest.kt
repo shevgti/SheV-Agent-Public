@@ -38,13 +38,13 @@ class MegaAgentHarnessTest {
                 else -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"официальный сайт"}}"""
             }
         }
-        val harness = MegaAgentHarness(model, listOf(searchTool)) {
+        val harness = MegaAgentHarness(model, listOf(searchTool), executeTool = {
             executed++
             AgentToolExecutionResult(
                 AgentToolExecutionStatus.COMPLETED,
                 AgentToolResult(true, "Найден официальный источник")
             )
-        }
+        })
 
         val report = kotlinx.coroutines.runBlocking {
             harness.run("Найди официальный сайт.")
@@ -68,10 +68,10 @@ class MegaAgentHarnessTest {
             }
         }
         val report = kotlinx.coroutines.runBlocking {
-            MegaAgentHarness(model, listOf(searchTool)) {
+            MegaAgentHarness(model, listOf(searchTool), executeTool = {
                 executed++
                 AgentToolExecutionResult(AgentToolExecutionStatus.COMPLETED, AgentToolResult(true, "unexpected"))
-            }.run("Проверь данные.")
+            }).run("Проверь данные.")
         }
 
         assertEquals(0, executed)
@@ -93,13 +93,13 @@ class MegaAgentHarnessTest {
             }
         }
         val report = kotlinx.coroutines.runBlocking {
-            MegaAgentHarness(model, listOf(searchTool)) {
+            MegaAgentHarness(model, listOf(searchTool), executeTool = {
                 executed++
                 AgentToolExecutionResult(
                     AgentToolExecutionStatus.COMPLETED,
                     AgentToolResult(true, "Первый поиск завершён")
                 )
-            }.run("Найди информацию.")
+            }).run("Найди информацию.")
         }
 
         assertEquals(1, executed)
@@ -115,7 +115,7 @@ class MegaAgentHarnessTest {
                     """{"action":"final","answer":"Галерея открыта."}"""
                 },
                 emptyList()
-            ) { error("No tools are registered") }
+            , executeTool = { error("No tools are registered") })
                 .run("Открой галерею.")
         }
 
@@ -160,7 +160,7 @@ class MegaAgentHarnessTest {
             MegaAgentHarness(
                 BonsaiHarnessModel { _, _ -> "Привет! Рад помочь." },
                 emptyList()
-            ) { error("Инструмент не должен вызываться") }
+            , executeTool = { error("Инструмент не должен вызываться") })
                 .run("Привет!")
         }
 
