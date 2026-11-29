@@ -5,6 +5,12 @@ import java.io.File
 
 /** Owns one loaded native Bonsai model. Calls are serialized across all specialist roles. */
 internal class BonsaiNativeBackend private constructor(private var handle: Long) : Closeable {
+    val accelerationStatus: String
+        @Synchronized get() {
+            check(handle != 0L) { "Bonsai backend is closed." }
+            return BonsaiJni.nativeRuntimeInfo(handle)
+        }
+
     @Synchronized
     fun generate(prompt: String, maxTokens: Int = 256): String {
         check(handle != 0L) { "Bonsai backend is closed." }
@@ -56,5 +62,6 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
 private object BonsaiJni {
     @JvmStatic external fun nativeLoad(modelPath: String, runtimeDirectory: String, contextSize: Int, threads: Int): Long
     @JvmStatic external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int): String
+    @JvmStatic external fun nativeRuntimeInfo(handle: Long): String
     @JvmStatic external fun nativeRelease(handle: Long)
 }
