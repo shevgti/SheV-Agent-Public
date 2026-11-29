@@ -157,12 +157,12 @@ internal class BonsaiAgentTeam(
         if (tap != null) {
             val target = tap.groupValues[1].trim()
                 .removePrefix("на кнопку ").removePrefix("кнопку ")
-                .trim().trim('"', '«', '»', ' ', '\u0027')
+                .trim().trim('"', '«', '»', ' ')
             if (target.isNotBlank()) return "tap_text" to target
         }
         val type = Regex("(?i)^(?:введи|напечатай|набери)\\s+(.+)$").find(text)
         if (type != null) {
-            val value = type.groupValues[1].trim().trim('"', '«', '»', ' ', '\u0027')
+            val value = type.groupValues[1].trim().trim('"', '«', '»', ' ')
             if (value.isNotBlank()) return "type_text" to value
         }
         return null
