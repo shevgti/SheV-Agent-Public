@@ -2327,7 +2327,10 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         service.typeIntoFocusedField(text) -> AgentToolResult(true, "Текст передан в активное обычное поле ввода.")
                         else -> AgentToolResult(false, "Не найдено активное обычное поле ввода. Поля паролей заблокированы.", "INPUT_FIELD_UNAVAILABLE")
                     }
-                    "back" -> AgentToolResult(service.back(), "Команда Назад отправлена Android.", if (service.back()) null else "GLOBAL_ACTION_FAILED")
+                    "back" -> {
+                        val ok = service.back()
+                        AgentToolResult(ok, "Команда Назад отправлена Android.", if (ok) null else "GLOBAL_ACTION_FAILED")
+                    }
                     "home" -> {
                         val ok = service.home()
                         AgentToolResult(ok, "Команда Домой отправлена Android.", if (ok) null else "GLOBAL_ACTION_FAILED")
