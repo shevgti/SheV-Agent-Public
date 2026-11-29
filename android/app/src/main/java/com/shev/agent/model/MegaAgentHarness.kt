@@ -298,7 +298,7 @@ internal class MegaAgentHarness(
         val unresolved = observations.filterNot { it.success }
         val baseAnswer = answer.takeIf { it.isNotBlank() } ?: safeFallback
         val finalAnswer = if (unresolved.isEmpty()) baseAnswer else {
-            baseAnswer + "\\n\\nНе выполнено или не подтверждено: " +
+            baseAnswer + "\n\nНе выполнено или не подтверждено: " +
                 unresolved.joinToString { "${it.toolId} (${it.status})" } + "."
         }
         onProgress(Progress(
