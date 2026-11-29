@@ -359,6 +359,33 @@ class SheVAgentAdkTools(
     }
 
     @Tool(
+        name = "create_workspace_text_file",
+        description = "Creates a NEW UTF-8 text file in the exact user-selected SAF workspace folder. Never overwrites existing files. Requires the user's explicit approval for this write and verifies the saved contents by reading them back."
+    )
+    fun createWorkspaceTextFile(
+        @Param("New file name, 1–120 characters, without path separators.") fileName: String,
+        @Param("UTF-8 text contents, maximum 512 KiB.") content: String
+    ): Map<String, String> {
+        val execution = execute(
+            AgentToolRequest(
+                toolId = CREATE_WORKSPACE_TEXT_FILE_ID,
+                capability = AgentCapability.WRITE_PROJECT_FILES,
+                input = Gson().toJson(mapOf("fileName" to fileName, "content" to content))
+            )
+        )
+        val result = execution.result
+        return if (execution.status == AgentToolExecutionStatus.COMPLETED && result?.success == true) {
+            mapOf("status" to "created_and_verified", "file" to result.output)
+        } else {
+            mapOf(
+                "status" to if (execution.status == AgentToolExecutionStatus.APPROVAL_REQUIRED) "approval_required" else "not_created",
+                "reason" to (result?.errorCode ?: execution.status.name),
+                "message" to (result?.output ?: "Файл не создан.")
+            )
+        }
+    }
+
+    @Tool(
         name = "perform_android_device_action",
         description = "Performs one explicit action on the currently visible Android screen: back, home, recents, or click_text. Requires the owner-enabled MegaAgent Accessibility service. Use only to carry out the user's current instruction; never claim success unless the action returns success."
     )
@@ -394,6 +421,7 @@ class SheVAgentAdkTools(
         const val SAVE_SKILL_DRAFT_TOOL_ID = "agent.save_skill_draft"
         const val LIST_WORKSPACE_FILES_ID = "device.list_workspace_files"
         const val READ_WORKSPACE_FILE_ID = "device.read_workspace_file"
+        const val CREATE_WORKSPACE_TEXT_FILE_ID = "device.create_workspace_text_file"
         const val INSPECT_VISIBLE_SCREEN_ID = "device.inspect_visible_screen"
         const val DEVICE_ACTION_TOOL_ID = "device.perform_android_action"
         const val OPEN_GALLERY_TOOL_ID = "device.open_gallery"
