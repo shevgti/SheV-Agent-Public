@@ -12,8 +12,8 @@ import com.shev.agent.tools.AgentToolRequest
  *
  * One bounded controller is the default. Specialist swarms are intentionally not
  * used as a substitute for reliable tool execution; they can be added later behind
- * measured evaluation gates. Mutating capabilities stay in the separately approved,
- * durable task workflow and are never exposed to this conversational loop.
+ * measured evaluation gates. Visible UI navigation is available only through the user's
+ * enabled Accessibility service; high-impact actions remain outside this conversational loop.
  */
 internal class BonsaiAgentTeam(
     private val backend: BonsaiNativeBackend,
