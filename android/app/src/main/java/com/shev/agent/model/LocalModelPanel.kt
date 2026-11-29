@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import com.shev.agent.ui.LiveWidgetsOverlay
 import com.shev.agent.device.MegaAgentDeviceAccessPanel
+import com.shev.agent.updates.ReleaseUpdateCard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import java.util.Locale
@@ -349,6 +350,8 @@ fun LocalModelPanel(
                         modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Text("Обновление приложения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        ReleaseUpdateCard()
                         Text("Доступ к устройству", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         MegaAgentDeviceAccessPanel()
                         Text("Локальная модель", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -454,7 +457,7 @@ fun LocalModelPanel(
                         showAppMenu = false
                         runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                     })
-                    DropdownMenuItem(text = { Text("Настройки модели") }, onClick = { showAppMenu = false; showSettings = true })
+                    DropdownMenuItem(text = { Text("Настройки и обновления") }, onClick = { showAppMenu = false; showSettings = true })
                 }
             }
         }
