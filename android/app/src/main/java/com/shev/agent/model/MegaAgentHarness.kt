@@ -344,7 +344,7 @@ internal class MegaAgentHarness(
     private fun buildCatalog(): String = tools.joinToString("\n") { descriptor ->
         val capabilities = descriptor.capabilities.joinToString(",") { it.name }
         "${descriptor.id} | ${descriptor.title} | capability=$capabilities | schema=${descriptor.inputSchema?.describe() ?: "нет схемы"} | ${descriptor.description}"
-    }.take(1_700).ifBlank { "Инструменты недоступны." }
+    }.take(2_600).ifBlank { "Инструменты недоступны." }
 
     private fun initialPrompt(
         request: String,
