@@ -70,6 +70,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import com.shev.agent.ui.LiveWidgetsOverlay
+import com.shev.agent.device.MegaAgentDeviceAccessPanel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import java.util.Locale
@@ -348,8 +349,10 @@ fun LocalModelPanel(
                         modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Text("Доступ к устройству", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        MegaAgentDeviceAccessPanel()
                         Text("Локальная модель", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface))
                             Column(
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
