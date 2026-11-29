@@ -36,16 +36,19 @@ internal class BonsaiAgentTeam(
     ): String {
         require(currentMessage.isNotBlank()) { "Пустой запрос MegaAgent." }
 
-        // Keep ordinary conversation fast: no JSON protocol and no unnecessary tool loop.
+        // Ordinary conversation bypasses the tool protocol, but gets a useful
+        // response budget instead of the former 128-token truncation.
         if (!requiresHarness(currentMessage)) {
             val prompt = buildString {
                 append("Это обычный диалог, не задача для инструментов. ")
-                append("Ответь сразу естественным русским текстом, кратко и по существу. ")
+                append("Отвечай естественным русским языком, полно и содержательно. ")
+                append("Не сокращай ответ искусственно: раскрывай важные детали, ")
+                append("объясняй выводы и давай завершённый ответ по запросу. ")
                 append("Не выводи JSON, не перечисляй инструменты и не заявляй о действиях, которых не выполнял.\n")
                 if (request.isNotBlank()) append("Контекст беседы:\n").append(request.takeLast(1_100)).append("\n")
                 append("Сообщение пользователя:\n").append(currentMessage.take(1_000))
             }
-            return backend.generate(prompt.take(3_200), 128).trim()
+            return backend.generate(prompt.take(3_200), 1_024).trim()
         }
 
         // Only read operations and local drafts enter this direct conversational harness.
