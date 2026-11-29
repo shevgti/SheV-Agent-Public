@@ -74,7 +74,7 @@ jobs:
           if not codes:
               raise SystemExit("Cannot determine the last published Android versionCode.")
           previous = max(codes)
-          next_code = max(previous, baseline) + 2
+          next_code = max(previous, baseline) + 1
           tag_version = re.sub(r"[^A-Za-z0-9._-]+", "-", version).strip("-")
           tag = f"v{tag_version}-build.{next_code}"
           with open(os.environ["GITHUB_ENV"], "a") as env:
