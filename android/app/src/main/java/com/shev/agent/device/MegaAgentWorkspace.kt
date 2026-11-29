@@ -2,6 +2,9 @@ package com.shev.agent.device
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.webkit.MimeTypeMap
 import android.provider.DocumentsContract
 import java.io.ByteArrayOutputStream
 
@@ -20,7 +23,23 @@ object MegaAgentWorkspace {
             ?: throw IllegalStateException("Сначала выбери рабочую папку: меню чата → «Папка проекта».")
 
     fun list(context: Context): List<Entry> {
-        val tree = selectedTree(context)
+        val savedTree = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(TREE_KEY, null)
+        if (savedTree.isNullOrBlank()) {
+            check(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) {
+                "Сначала выбери рабочую папку или включи «Доступ ко всем файлам» в настройках MegaAgent."
+            }
+            val root = Environment.getExternalStorageDirectory()
+            return root.listFiles().orEmpty()
+                .sortedBy { it.name.lowercase() }
+                .take(200)
+                .map { file ->
+                    val extension = file.extension.lowercase()
+                    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+                        ?: if (file.isDirectory) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream"
+                    Entry(file.name, Uri.fromFile(file).toString(), file.isDirectory, mime)
+                }
+        }
+        val tree = Uri.parse(savedTree)
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId)
         val result = ArrayList<Entry>()
@@ -49,9 +68,22 @@ object MegaAgentWorkspace {
     }
 
     fun read(context: Context, documentUri: String): String {
-        require(documentUri.startsWith("content://")) { "Ожидается URI документа из выбранной рабочей папки." }
-        val tree = selectedTree(context)
         val uri = Uri.parse(documentUri)
+        if (uri.scheme == "file") {
+            check(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) {
+                "Для чтения файлов требуется разрешение «Доступ ко всем файлам»."
+            }
+            val root = Environment.getExternalStorageDirectory().canonicalFile
+            val file = java.io.File(uri.path ?: error("Пустой путь файла.")).canonicalFile
+            require(file.path.startsWith(root.path + java.io.File.separator)) {
+                "Отказано: путь находится за пределами общего хранилища Android."
+            }
+            require(file.isFile) { "Указанный путь не является файлом." }
+            require(file.length() <= MAX_READ_BYTES) { "Файл превышает лимит чтения 512 КиБ." }
+            return file.inputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+        require(uri.scheme == "content") { "Ожидается URI документа из выбранной рабочей папки." }
+        val tree = selectedTree(context)
         require(DocumentsContract.isDocumentUri(context, uri)) { "URI не является документом SAF." }
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         val uriTreeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
