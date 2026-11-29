@@ -1,0 +1,121 @@
+package com.shev.agent.model
+
+import com.shev.agent.AgentCapability
+import com.shev.agent.tools.AgentToolDescriptor
+import com.shev.agent.tools.AgentToolExecutionResult
+import com.shev.agent.tools.AgentToolExecutionStatus
+import com.shev.agent.tools.AgentToolResult
+import com.shev.agent.tools.ToolInputField
+import com.shev.agent.tools.ToolInputSchema
+import com.shev.agent.tools.ToolInputType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MegaAgentHarnessTest {
+    private val searchTool = AgentToolDescriptor(
+        id = "agent.web_search",
+        title = "Поиск в интернете",
+        description = "Ищет публичную веб-выдачу",
+        capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
+        inputSchema = ToolInputSchema(
+            listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 80))
+        )
+    )
+
+    @Test
+    fun executesOnlyValidatedToolAndPassesObservationToNextModelTurn() {
+        var executed = 0
+        var sawObservation = false
+        val model = BonsaiHarnessModel { prompt, _ ->
+            when {
+                "Фактические результаты:" in prompt -> {
+                    sawObservation = "status=COMPLETED" in prompt && "Найден официальный источник" in prompt
+                    """{"action":"final","answer":"Нашёл источник."}"""
+                }
+                else -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"официальный сайт"}}"""
+            }
+        }
+        val harness = MegaAgentHarness(model, listOf(searchTool)) {
+            executed++
+            AgentToolExecutionResult(
+                AgentToolExecutionStatus.COMPLETED,
+                AgentToolResult(true, "Найден официальный источник")
+            )
+        }
+
+        val report = kotlinx.coroutines.runBlocking {
+            harness.run("Найди официальный сайт.")
+        }
+
+        assertEquals(1, executed)
+        assertTrue(sawObservation)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.single().contains("Найден официальный источник"))
+    }
+
+    @Test
+    fun rejectsUnknownToolWithoutCallingExecutor() {
+        var executed = 0
+        val model = BonsaiHarnessModel { prompt, _ ->
+            if ("Фактические результаты:" in prompt) {
+                """{"action":"final","answer":"Инструмент не разрешён."}"""
+            } else {
+                """{"action":"tool","tool_id":"device.erase_everything","capability":"DELETE_OR_OVERWRITE_DATA","input":{}}"""
+            }
+        }
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(model, listOf(searchTool)) {
+                executed++
+                AgentToolExecutionResult(AgentToolExecutionStatus.COMPLETED, AgentToolResult(true, "unexpected"))
+            }.run("Проверь данные.")
+        }
+
+        assertEquals(0, executed)
+        assertEquals(0, report.toolCalls)
+        assertTrue(report.observations.single().contains("TOOL_NOT_ALLOWED"))
+    }
+
+    @Test
+    fun blocksRepeatedIdenticalToolCalls() {
+        var executed = 0
+        var calls = 0
+        val model = BonsaiHarnessModel { _, _ ->
+            calls++
+            if (calls <= 2) {
+                """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"один и тот же запрос"}}"""
+            } else {
+                """{"action":"final","answer":"Остановил повтор."}"""
+            }
+        }
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(model, listOf(searchTool)) {
+                executed++
+                AgentToolExecutionResult(
+                    AgentToolExecutionStatus.COMPLETED,
+                    AgentToolResult(true, "Первый поиск завершён")
+                )
+            }.run("Найди информацию.")
+        }
+
+        assertEquals(1, executed)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.any { "DUPLICATE_CALL_BLOCKED" in it })
+    }
+
+    @Test
+    fun ordinaryConversationCanReturnWithoutTools() {
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { _, _ -> "Привет! Рад помочь." },
+                emptyList()
+            ) { error("Инструмент не должен вызываться") }
+                .run("Привет!")
+        }
+
+        assertEquals("Привет! Рад помочь.", report.answer)
+        assertEquals(0, report.toolCalls)
+        assertFalse(report.observations.isNotEmpty())
+    }
+}
