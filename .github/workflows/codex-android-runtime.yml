@@ -5,7 +5,9 @@ on:
   push:
     branches:
       - "feat/codex-app-server-android-native"
+      - "megaagent/bonsai-4b-mobile"
     paths:
+      - "android/**"
       - ".github/workflows/codex-android-runtime.yml"
 
 concurrency:
@@ -214,10 +216,19 @@ jobs:
           file codex/codex-rs/target/aarch64-linux-android/release/codex-app-server
           "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h codex/codex-rs/target/aarch64-linux-android/release/codex-app-server | head -30
 
+      - name: Stage complete Android runtime artifact
+        run: |
+          mkdir -p codex-runtime
+          install -m 0755 codex/codex-rs/target/aarch64-linux-android/release/codex-app-server codex-runtime/libcodex_app_server.so
+          install -m 0644 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" codex-runtime/libc++_shared.so
+          test -s codex-runtime/libcodex_app_server.so
+          test -s codex-runtime/libc++_shared.so
+          sha256sum codex-runtime/*.so
+
       - name: Upload Android ARM64 App Server
         uses: actions/upload-artifact@v4
         with:
           name: codex-app-server-android-arm64
-          path: codex/codex-rs/target/aarch64-linux-android/release/codex-app-server
+          path: codex-runtime/*.so
           if-no-files-found: error
           retention-days: 14
