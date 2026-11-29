@@ -141,8 +141,8 @@ jobs:
           p = Path("codex/codex-rs/file-system/src/local_logs.rs")
           s = p.read_text()
           s = s.replace("#[cfg(unix)]\n    _cleanup_lock: std::fs::File,", "#[cfg(all(unix, not(target_os = \"android\")))]\n    _cleanup_lock: std::fs::File,")
-          pattern = r"(?m)^([ \\t]*)#\\[cfg\\(unix\\)\\]\\n\\1let directory = \\{"
-          replacement = r'\\1#[cfg(all(unix, not(target_os = "android")))]\\n\\1let directory = {'
+          pattern = r"(?m)^([ \t]*)#\[cfg\(unix\)\]\n\1let directory = \{"
+          replacement = '\\1#[cfg(all(unix, not(target_os = "android")))]\n\\1let directory = {'
           s, count = re.subn(pattern, replacement, s)
           assert count == 1, f"expected one local-log directory lock cfg, found {count}"
           s = s.replace("#[cfg(unix)]\n                        _cleanup_lock: directory,", "#[cfg(all(unix, not(target_os = \"android\")))]\n                        _cleanup_lock: directory,")
