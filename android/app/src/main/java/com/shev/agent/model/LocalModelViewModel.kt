@@ -2197,6 +2197,20 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = SheVAgentAdkTools.DEVICE_ACTION_TOOL_ID,
+                    title = "Управление Android-экраном",
+                    description = "Выполняет одно явное действие на видимом экране через включённую владельцем службу специальных возможностей",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("action", ToolInputType.STRING, required = true, maxLength = 20, allowedValues = setOf("back", "home", "recents", "click_text")),
+                            ToolInputField("visibleText", ToolInputType.STRING, required = false, maxLength = 160)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = SheVAgentAdkTools.OPEN_GALLERY_TOOL_ID,
                     title = "Открыть галерею",
                     description = "Открывает системный Android Photo Picker; пользователь сам выбирает конкретное изображение",
@@ -2318,6 +2332,28 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             entries.joinToString("\n") { "${if (it.isDirectory) "[ПАПКА]" else "[ФАЙЛ]"} ${it.name} | ${it.mimeType} | ${it.uri}" })
                     } catch (failure: Exception) {
                         AgentToolResult(false, failure.message ?: "Не удалось просмотреть папку.", "WORKSPACE_LIST_FAILED")
+                    }
+                },
+                SheVAgentAdkTools.DEVICE_ACTION_TOOL_ID to AgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val action = payload?.get("action")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().trim().lowercase()
+                    val visibleText = payload?.get("visibleText")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    if (action !in setOf("back", "home", "recents", "click_text")) {
+                        AgentToolResult(false, "Недопустимое действие. Разрешены back, home, recents, click_text.", "INVALID_ACTION")
+                    } else if (action == "click_text" && visibleText.isBlank()) {
+                        AgentToolResult(false, "Для click_text укажи видимую надпись элемента.", "VISIBLE_TEXT_REQUIRED")
+                    } else if (!com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
+                        AgentToolResult(false, "Включи службу MegaAgent в Android → Специальные возможности.", "ACCESSIBILITY_DISABLED")
+                    } else {
+                        val performed = when (action) {
+                            "back" -> com.shev.agent.device.MegaAgentAccessibilityService.back()
+                            "home" -> com.shev.agent.device.MegaAgentAccessibilityService.home()
+                            "recents" -> com.shev.agent.device.MegaAgentAccessibilityService.recents()
+                            "click_text" -> com.shev.agent.device.MegaAgentAccessibilityService.clickText(visibleText)
+                            else -> false
+                        }
+                        if (performed) AgentToolResult(true, "Android подтвердил выполнение действия: $action.")
+                        else AgentToolResult(false, "Android не выполнил действие: элемент не найден или действие недоступно на текущем экране.", "ACTION_NOT_PERFORMED")
                     }
                 },
                 SheVAgentAdkTools.INSPECT_VISIBLE_SCREEN_ID to AgentTool { _ ->
