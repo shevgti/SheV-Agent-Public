@@ -296,10 +296,12 @@ internal class MegaAgentHarness(
             if (blockedReason != null) append(' ').append(blockedReason)
         }
         val unresolved = observations.filterNot { it.success }
-        val baseAnswer = answer.takeIf { it.isNotBlank() } ?: safeFallback
-        val finalAnswer = if (unresolved.isEmpty()) baseAnswer else {
-            baseAnswer + "\n\nНе выполнено или не подтверждено: " +
-                unresolved.joinToString { "${it.toolId} (${it.status})" } + "."
+        // Never show a model-written success summary alongside failed/blocked tool evidence.
+        // In that case the host's deterministic status report is the only final answer.
+        val finalAnswer = if (hardBlocked || unresolved.isNotEmpty()) {
+            safeFallback
+        } else {
+            answer.takeIf { it.isNotBlank() } ?: safeFallback
         }
         onProgress(Progress(
             if (hardBlocked || unresolved.isNotEmpty()) Phase.BLOCKED else Phase.COMPLETED,
