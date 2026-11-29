@@ -4,7 +4,7 @@ import java.io.Closeable
 import java.io.File
 
 /** Owns one loaded native Bonsai model. Calls are serialized across all specialist roles. */
-internal class BonsaiNativeBackend private constructor(private var handle: Long) : Closeable {
+internal class BonsaiNativeBackend private constructor(private var handle: Long) : Closeable, BonsaiHarnessModel {
     val accelerationStatus: String
         @Synchronized get() {
             check(handle != 0L) { "Bonsai backend is closed." }
