@@ -4,7 +4,7 @@ import com.google.gson.JsonParser
 
 /** A narrow adapter keeps the harness independent from JNI and easy to unit-test. */
 internal fun interface BonsaiHarnessModel {
-    fun generate(prompt: String, maxTokens: Int): String
+    fun generate(prompt: String, maxTokens: Int = 256): String
 }
 
 /** Repeatable on-device quality checks for the pinned Bonsai 4B model. */
