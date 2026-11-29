@@ -29,12 +29,12 @@ data class ModelArtifactSpec(
         get() = "https://huggingface.co/$repository/resolve/$revision/$fileName"
 
     companion object {
-        val GEMMA_4_E2B_IT = ModelArtifactSpec(
-            repository = "litert-community/gemma-4-E2B-it-litert-lm",
-            revision = "068a1bccf497c9be8c7f03c89d2be9dae44857e2",
-            fileName = "gemma-4-E2B-it.litertlm",
-            sha256 = "ab7838cdfc8f77e54d8ca45eadceb20452d9f01e4bfade03e5dce27911b27e42",
-            displaySize = "2.58 GB",
+        val GEMMA_4_E4B_IT = ModelArtifactSpec(
+            repository = "litert-community/gemma-4-E4B-it-litert-lm",
+            revision = "28299f30ee4d43294517a4ac93abd6163412f07f",
+            fileName = "gemma-4-E4B-it.litertlm",
+            sha256 = "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
+            displaySize = "3.66 GB",
             minimumRamGb = 8,
             license = "Apache-2.0"
         )
