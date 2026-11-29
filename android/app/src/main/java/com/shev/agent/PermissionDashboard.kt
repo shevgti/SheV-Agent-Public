@@ -67,7 +67,6 @@ internal fun PermissionDashboard() {
 
     val rows = remember(context, refreshKey) {
         buildPermissionRows(context) { permission ->
-            pendingRuntimePermission = permission
             runtimePermissionLauncher.launch(permission)
         }
     }
