@@ -1,13 +1,12 @@
 name: Publish SheV Agent update
 
 on:
-  workflow_run:
-    workflows:
-      - "SheV Agent Android"
+  push:
     branches:
-      - "release/0.3.2-build.39"
-    types:
-      - completed
+      - "megaagent/bonsai-4b-mobile"
+    paths:
+      - "android/**"
+      - ".github/workflows/publish-update.yml"
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,7 +19,7 @@ concurrency:
 jobs:
   release:
     name: Build and publish installable APK
-    if: (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/release/0.3.2-build.39')
+    if: github.ref == 'refs/heads/megaagent/bonsai-4b-mobile'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
