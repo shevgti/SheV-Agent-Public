@@ -101,6 +101,10 @@ jobs:
           cmake --build build-bonsai-android --config Release --parallel 2
           cmake --install build-bonsai-android --prefix bonsai-runtime --config Release
           test -d bonsai-runtime/lib
+          # CMake installs dynamically loaded backend modules under bin/; Android packages JNI libraries from lib/.
+          CPU_BACKEND_SO="$(find build-bonsai-android -name libggml-cpu.so -type f -print -quit)"
+          test -n "$CPU_BACKEND_SO"
+          install -m 0644 "$CPU_BACKEND_SO" bonsai-runtime/lib/libggml-cpu.so
           LLAMA_SO="$(find build-bonsai-android -name libllama.so -type f -print -quit)"
           GGML_SO="$(find build-bonsai-android -name libggml.so -type f -print -quit)"
           GGML_BASE_SO="$(find build-bonsai-android -name libggml-base.so -type f -print -quit)"
