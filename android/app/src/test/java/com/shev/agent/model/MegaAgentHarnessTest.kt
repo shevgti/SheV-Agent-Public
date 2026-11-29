@@ -312,7 +312,7 @@ class MegaAgentHarnessTest {
         }
         assertEquals(1, executed)
         assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
-        assertTrue(report.answer.contains("TOOL_TIMEOUT"))
+        assertTrue(report.observations.any { "TOOL_TIMEOUT" in it })
     }
 
 }
