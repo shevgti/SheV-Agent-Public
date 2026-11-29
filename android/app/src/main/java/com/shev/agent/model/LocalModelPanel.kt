@@ -70,6 +70,8 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import com.shev.agent.ui.LiveWidgetsOverlay
+import com.shev.agent.PermissionDashboard
+import com.shev.agent.updates.ReleaseUpdateCard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import java.util.Locale
@@ -383,6 +385,24 @@ fun LocalModelPanel(
                                     }
                                 }
                                 Text(state.deviceSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Разрешения устройства", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                PermissionDashboard()
+                            }
+                        }
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Обновление приложения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                ReleaseUpdateCard()
                             }
                         }
                     }
