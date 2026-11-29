@@ -62,6 +62,32 @@ class MegaAgentAccessibilityService : AccessibilityService() {
 
     fun global(action: Int): Boolean = performGlobalAction(action)
 
+    fun clickVisibleText(query: String): Boolean {
+        val normalized = query.trim()
+        if (normalized.isEmpty() || normalized.length > 120) return false
+        val root = rootInActiveWindow ?: return false
+        val matches = root.findAccessibilityNodeInfosByText(normalized).orEmpty()
+        for (node in matches) {
+            try {
+                if (node.isVisibleToUser && node.isEnabled && node.isClickable &&
+                    node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+                var parent = node.parent
+                var depth = 0
+                while (parent != null && depth++ < 6) {
+                    val clickable = parent.isVisibleToUser && parent.isEnabled && parent.isClickable
+                    val clicked = clickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    val next = parent.parent
+                    parent.recycle()
+                    if (clicked) return true
+                    parent = next
+                }
+            } finally {
+                node.recycle()
+            }
+        }
+        return false
+    }
+
     private fun collectVisibleText(
         node: AccessibilityNodeInfo,
         output: MutableList<String>,
@@ -94,5 +120,6 @@ class MegaAgentAccessibilityService : AccessibilityService() {
         fun back(): Boolean = active.get()?.global(AccessibilityService.GLOBAL_ACTION_BACK) ?: false
         fun home(): Boolean = active.get()?.global(AccessibilityService.GLOBAL_ACTION_HOME) ?: false
         fun recents(): Boolean = active.get()?.global(AccessibilityService.GLOBAL_ACTION_RECENTS) ?: false
+        fun clickText(query: String): Boolean = active.get()?.clickVisibleText(query) ?: false
     }
 }

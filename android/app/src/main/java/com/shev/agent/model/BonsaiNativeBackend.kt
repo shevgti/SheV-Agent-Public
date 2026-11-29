@@ -4,15 +4,17 @@ import java.io.Closeable
 import java.io.File
 
 /** Owns one loaded native Bonsai model. Calls are serialized across all specialist roles. */
-internal class BonsaiNativeBackend private constructor(private var handle: Long) : Closeable {
+internal class BonsaiNativeBackend private constructor(private var handle: Long) : Closeable, BonsaiHarnessModel {
     val accelerationStatus: String
         @Synchronized get() {
             check(handle != 0L) { "Bonsai backend is closed." }
             return BonsaiJni.nativeRuntimeInfo(handle)
         }
 
+    fun generate(prompt: String): String = generate(prompt, 256)
+
     @Synchronized
-    fun generate(prompt: String, maxTokens: Int = 256): String {
+    override fun generate(prompt: String, maxTokens: Int): String {
         check(handle != 0L) { "Bonsai backend is closed." }
         require(prompt.isNotBlank())
         // Qwen3.5 chat format: separate system/user roles and explicitly disable

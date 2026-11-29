@@ -805,12 +805,44 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /** Runs the repeatable Bonsai 4B quality harness against the already-loaded model. */
+    internal suspend fun runBonsaiModelHarness(): BonsaiModelHarness.Report = withContext(Dispatchers.IO) {
+        check(!mutableState.value.busy) { "Модель уже выполняет другую задачу." }
+        val backend = bonsaiBackend ?: throw IllegalStateException("Сначала запусти Bonsai 4B.")
+        mutableState.update { it.copy(busy = true, error = null, bonsaiStage = "Проверяю Bonsai 4B…") }
+        try {
+            BonsaiModelHarness.run(backend)
+        } finally {
+            mutableState.update { it.copy(busy = false, bonsaiStage = "Проверка Bonsai завершена") }
+        }
+    }
+
     fun selectBonsaiModel() {
         if (bonsaiBackend == null) {
             mutableState.update { it.copy(error = "Сначала запусти и проверь Bonsai.") }
             return
         }
         setBonsaiAsPrimary()
+    }
+
+    private fun requiresBonsaiTools(message: String): Boolean {
+        val text = message.lowercase()
+        return listOf(
+            "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
+            "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
+            "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
+            "в интернете", "в сети", "погода", "курс валют", "забронируй",
+            "отправь", "создай файл", "измени файл", "установи приложение"
+        ).any { it in text }
+    }
+
+    private fun requiresBonsaiTeam(message: String): Boolean {
+        val text = message.lowercase()
+        return listOf(
+            "разработ", "исслед", "сравн", "проверь", "исправ", "создай", "спроект",
+            "архитект", "составь план", "проанализ", "найди и", "сделай приложение",
+            "проект", "несколько этап"
+        ).any { it in text } || message.length >= 320
     }
 
     private fun isDevicePermissionQuery(message: String): Boolean {
@@ -884,41 +916,47 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         createdAtEpochMillis = System.currentTimeMillis()
                     )
                 )
-                // Bonsai uses the same host registry, schemas, grants and CapabilityPolicy as
-                // the ADK runtime. Only handler-backed tools are advertised to local subagents.
-                if (toolExecutor == null || agentToolRegistry == null || agentExecutionContext == null) {
-                    createAgentToolHost()
-                }
-                val executor = checkNotNull(toolExecutor) { "Реестр инструментов не готов." }
-                val context = checkNotNull(agentExecutionContext) { "Контекст разрешений не готов." }
-                val descriptors = executor.availableTools()
-                // Ensure the reviewed starter playbooks exist even if the first chat turn
-                // races the asynchronous startup seeding job.
-                runCatching { skillLibrary.seedBuiltInSkills() }
-                val skills = skillLibrary.buildContext(message)
-                val team = BonsaiAgentTeam(backend, descriptors) { descriptor, capability, input ->
-                    val result = executor.executeSuspending(
-                        AgentToolRequest(
-                            toolId = descriptor.id,
-                            capability = capability,
-                            input = input
-                        ),
-                        context
-                    )
-                    buildString {
-                        append("status=").append(result.status.name)
-                        result.result?.let { toolResult ->
-                            append("; success=").append(toolResult.success)
-                            if (toolResult.output.isNotBlank()) append("; output=").append(toolResult.output.take(8_000))
-                            toolResult.errorCode?.let { append("; error=").append(it) }
-                        }
-                        result.postconditionEvidence?.let { evidence ->
-                            append("; verified=").append(evidence.verified)
-                            append("; evidence=").append(evidence.reference)
-                        }
+                // A plain conversational turn must stay on the shortest path: do not
+                // construct Android tools, validate their schemas, or query the skill DB.
+                // This keeps "привет" independent from optional device integrations.
+                val needsTools = requiresBonsaiTools(message) || requiresBonsaiTeam(message)
+                val executor: AgentToolExecutor?
+                val context: AgentToolExecutionContext?
+                val descriptors: List<AgentToolDescriptor>
+                val skills: String
+                if (needsTools) {
+                    if (toolExecutor == null || agentToolRegistry == null || agentExecutionContext == null) {
+                        createAgentToolHost()
                     }
+                    executor = toolExecutor
+                    context = agentExecutionContext
+                    descriptors = executor?.availableTools().orEmpty()
+                    // Seed playbooks only when a task can actually use specialist context.
+                    runCatching { skillLibrary.seedBuiltInSkills() }
+                    skills = skillLibrary.buildContext(message)
+                } else {
+                    executor = null
+                    context = null
+                    descriptors = emptyList()
+                    skills = ""
                 }
-                val answer = team.answer(conversationContext, message, skills)
+                val harness = MegaAgentHarness(
+                    model = backend,
+                    tools = descriptors,
+                    executeTool = { request: AgentToolRequest ->
+                        val activeExecutor = executor
+                            ?: throw IllegalStateException("Инструменты не инициализированы для обычного диалога.")
+                        val activeContext = context
+                            ?: throw IllegalStateException("Контекст разрешений не инициализирован для обычного диалога.")
+                        val runAllowlist = descriptors.mapTo(linkedSetOf()) { it.id }
+                        activeExecutor.executeSuspendingForAgent(runAllowlist, request, activeContext)
+                    }
+                )
+                val answer = harness.run(
+                    request = message,
+                    conversationContext = conversationContext,
+                    verifiedSkillContext = skills
+                ).answer
                 check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
                 dao.appendConversationMessage(
                     ConversationMessageEntity(
@@ -1183,7 +1221,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -1312,7 +1350,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         summaryThroughMessageId = (summaryRead as? ConversationSummaryRead.Ready)?.throughMessageId,
                         environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                     )
@@ -1500,7 +1538,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = (summaryRead as? ConversationSummaryRead.Ready)?.throughMessageId,
                         environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -1782,7 +1820,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -1860,7 +1898,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -1937,7 +1975,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -2026,7 +2064,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 9B · GGUF Q2_0"
+                        if (mutableState.value.useBonsai) "Ternary Bonsai 2 4B · GGUF Q2_0"
                         else mutableState.value.backendName ?: "не определена"
                     )
                 )
@@ -2197,6 +2235,34 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = SheVAgentAdkTools.CREATE_WORKSPACE_TEXT_FILE_ID,
+                    title = "Создание текстового файла в рабочей папке",
+                    description = "Создаёт новый UTF-8 файл только в выбранной пользователем SAF-папке; существующие файлы не перезаписывает; запись проверяется чтением",
+                    capabilities = setOf(AgentCapability.WRITE_PROJECT_FILES),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("fileName", ToolInputType.STRING, required = true, maxLength = 120),
+                            ToolInputField("content", ToolInputType.STRING, required = true, maxLength = 512 * 1024)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = SheVAgentAdkTools.DEVICE_ACTION_TOOL_ID,
+                    title = "Управление Android-экраном",
+                    description = "Выполняет одно явное действие на видимом экране через включённую владельцем службу специальных возможностей",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("action", ToolInputType.STRING, required = true, maxLength = 20, allowedValues = setOf("back", "home", "recents", "click_text")),
+                            ToolInputField("visibleText", ToolInputType.STRING, required = false, maxLength = 160)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = SheVAgentAdkTools.OPEN_GALLERY_TOOL_ID,
                     title = "Открыть галерею",
                     description = "Открывает системный Android Photo Picker; пользователь сам выбирает конкретное изображение",
@@ -2318,6 +2384,44 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             entries.joinToString("\n") { "${if (it.isDirectory) "[ПАПКА]" else "[ФАЙЛ]"} ${it.name} | ${it.mimeType} | ${it.uri}" })
                     } catch (failure: Exception) {
                         AgentToolResult(false, failure.message ?: "Не удалось просмотреть папку.", "WORKSPACE_LIST_FAILED")
+                    }
+                },
+                SheVAgentAdkTools.CREATE_WORKSPACE_TEXT_FILE_ID to AgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val fileName = payload?.get("fileName")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val content = payload?.get("content")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    try {
+                        val created = com.shev.agent.device.MegaAgentWorkspace.createTextFile(
+                            getApplication<Application>(), fileName, content
+                        )
+                        AgentToolResult(
+                            true,
+                            "Создан и проверен файл: ${created.name} | ${created.uri} | UTF-8 | ${content.toByteArray(Charsets.UTF_8).size} байт."
+                        )
+                    } catch (failure: Exception) {
+                        AgentToolResult(false, failure.message ?: "Не удалось создать файл.", "WORKSPACE_CREATE_FAILED")
+                    }
+                },
+                SheVAgentAdkTools.DEVICE_ACTION_TOOL_ID to AgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val action = payload?.get("action")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().trim().lowercase()
+                    val visibleText = payload?.get("visibleText")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    if (action !in setOf("back", "home", "recents", "click_text")) {
+                        AgentToolResult(false, "Недопустимое действие. Разрешены back, home, recents, click_text.", "INVALID_ACTION")
+                    } else if (action == "click_text" && visibleText.isBlank()) {
+                        AgentToolResult(false, "Для click_text укажи видимую надпись элемента.", "VISIBLE_TEXT_REQUIRED")
+                    } else if (!com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
+                        AgentToolResult(false, "Включи службу MegaAgent в Android → Специальные возможности.", "ACCESSIBILITY_DISABLED")
+                    } else {
+                        val performed = when (action) {
+                            "back" -> com.shev.agent.device.MegaAgentAccessibilityService.back()
+                            "home" -> com.shev.agent.device.MegaAgentAccessibilityService.home()
+                            "recents" -> com.shev.agent.device.MegaAgentAccessibilityService.recents()
+                            "click_text" -> com.shev.agent.device.MegaAgentAccessibilityService.clickText(visibleText)
+                            else -> false
+                        }
+                        if (performed) AgentToolResult(true, "Android подтвердил выполнение действия: $action.")
+                        else AgentToolResult(false, "Android не выполнил действие: элемент не найден или действие недоступно на текущем экране.", "ACTION_NOT_PERFORMED")
                     }
                 },
                 SheVAgentAdkTools.INSPECT_VISIBLE_SCREEN_ID to AgentTool { _ ->

@@ -64,6 +64,10 @@ class BonsaiInstallManager(context: Context) {
         }
         promote(modelPart, model)
         modelMarker.writeText(MODEL_SHA256)
+        // Keep the previous 9B file until the new 4B model is fully downloaded and
+        // hash-verified; only then reclaim its storage. The new model is now authoritative.
+        File(root, "Ternary-Bonsai-2-9B-Q2_0.gguf").delete()
+        File(root, "Ternary-Bonsai-2-9B-Q2_0.gguf.part").delete()
         model
     }
 
@@ -162,13 +166,14 @@ class BonsaiInstallManager(context: Context) {
     }
 
     companion object {
-        const val MODEL_REPOSITORY = "prism-ml/Ternary-Bonsai-2-9B-gguf"
-        const val MODEL_REVISION = "5b2abb02362efbed46bbe204014b02837778b2c2"
-        const val MODEL_FILE = "Ternary-Bonsai-2-9B-Q2_0.gguf"
-        const val MODEL_SHA256 = "1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d"
+        // Primary MegaAgent model: PrismML Ternary Bonsai 2 4B, GGUF Q2_0.
+        const val MODEL_REPOSITORY = "prism-ml/Ternary-Bonsai-2-4B-gguf"
+        const val MODEL_REVISION = "8d6557168168f91ea6697a4a49ed2ef622b53adb"
+        const val MODEL_FILE = "Ternary-Bonsai-2-4B-Q2_0.gguf"
+        const val MODEL_SHA256 = "64a5183b44921bdb5ac4a6f5f92007821d6ebe5c66997d3c147fd214ab9433d4"
         const val MODEL_URL = "https://huggingface.co/$MODEL_REPOSITORY/resolve/$MODEL_REVISION/$MODEL_FILE"
-        const val MIN_MODEL_BYTES = 2_400_000_000L
-        const val MAX_MODEL_BYTES = 2_800_000_000L
-        const val STORAGE_RESERVE_BYTES = 512_000_000L
+        const val MIN_MODEL_BYTES = 1_100_000_000L
+        const val MAX_MODEL_BYTES = 1_400_000_000L
+        const val STORAGE_RESERVE_BYTES = 384_000_000L
     }
 }

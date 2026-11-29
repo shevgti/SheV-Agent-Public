@@ -70,6 +70,8 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import com.shev.agent.ui.LiveWidgetsOverlay
+import com.shev.agent.device.MegaAgentDeviceAccessPanel
+import com.shev.agent.updates.ReleaseUpdateCard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import java.util.Locale
@@ -116,6 +118,7 @@ fun LocalModelPanel(
     var lastSpokenMessageIndex by remember { mutableStateOf(-1) }
     var showVoicePicker by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var bonsaiHarnessReport by remember { mutableStateOf<String?>(null) }
     var showAppMenu by remember { mutableStateOf(false) }
     val agentTeamPrefs = remember(context) { context.getSharedPreferences("shev_agent_team", android.content.Context.MODE_PRIVATE) }
     var enabledAgentRoles by remember { mutableStateOf(agentTeamPrefs.getStringSet("enabled_roles", null)?.toSet() ?: setOf("shev_researcher", "shev_planner", "shev_engineer", "shev_reviewer", "shev_executor")) }
@@ -348,15 +351,19 @@ fun LocalModelPanel(
                         modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Text("Обновление приложения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        ReleaseUpdateCard()
+                        Text("Доступ к устройству", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        MegaAgentDeviceAccessPanel()
                         Text("Локальная модель", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("Ternary Bonsai 2 · 9B", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("Ternary Bonsai 2 · 4B", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                 Text("Локальная модель работает непосредственно на телефоне. Облачные ключи и сторонние AI-подключения для неё не нужны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Файл: Ternary-Bonsai-2-9B-Q2_0.gguf · GGUF Q2_0 · около 2,56 ГБ", style = MaterialTheme.typography.bodySmall)
+                                Text("Файл: Ternary-Bonsai-2-4B-Q2_0.gguf · GGUF Q2_0 · около 1,21 ГБ", style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     when {
                                         state.bonsaiReady -> "Модель запущена и прошла короткий тест генерации."
@@ -373,13 +380,29 @@ fun LocalModelPanel(
                                     TextButton(onClick = viewModel::cancelBonsaiInstall) { Text("Отменить") }
                                 } else if (!state.bonsaiModelInstalled || !state.bonsaiRuntimeInstalled) {
                                     Button(onClick = viewModel::installBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (state.bonsaiModelInstalled || state.bonsaiRuntimeInstalled) "Установить недостающий компонент" else "Скачать Bonsai 9B")
+                                        Text(if (state.bonsaiModelInstalled || state.bonsaiRuntimeInstalled) "Установить недостающий компонент" else "Скачать Bonsai 4B")
                                     }
                                 } else if (!state.bonsaiReady) {
                                     Button(onClick = viewModel::launchBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Запустить и проверить") }
                                 } else {
                                     Button(onClick = viewModel::selectBonsaiModel, modifier = Modifier.fillMaxWidth()) {
                                         Text(if (state.useBonsai) "Bonsai выбрана для чата" else "Выбрать Bonsai для чата")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                bonsaiHarnessReport = runCatching {
+                                                    viewModel.runBonsaiModelHarness().toRussianSummary()
+                                                }.getOrElse { "Проверка не выполнена: ${it.message ?: "ошибка"}" }
+                                            }
+                                        },
+                                        enabled = !state.busy,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Проверить Bonsai 4B · 6 тестов") }
+                                    bonsaiHarnessReport?.let { report ->
+                                        SelectionContainer {
+                                            Text(report, style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                 }
                                 Text(state.deviceSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -451,7 +474,7 @@ fun LocalModelPanel(
                         showAppMenu = false
                         runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                     })
-                    DropdownMenuItem(text = { Text("Настройки модели") }, onClick = { showAppMenu = false; showSettings = true })
+                    DropdownMenuItem(text = { Text("Настройки и обновления") }, onClick = { showAppMenu = false; showSettings = true })
                 }
             }
         }
@@ -464,7 +487,7 @@ fun LocalModelPanel(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Основной интеллект · Bonsai 9B", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Основной интеллект · Bonsai 4B", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         when {
                             state.bonsaiModelInstalled && state.bonsaiRuntimeInstalled -> "Файлы Bonsai проверены. Осталось запустить модель в памяти."
@@ -480,7 +503,7 @@ fun LocalModelPanel(
                         TextButton(onClick = viewModel::cancelBonsaiInstall) { Text("Отменить") }
                     } else if (!state.bonsaiModelInstalled || !state.bonsaiRuntimeInstalled) {
                         Button(onClick = viewModel::installBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                            Text("Скачать и установить Bonsai 9B")
+                            Text("Скачать и установить Bonsai 4B")
                         }
                     } else {
                         Button(onClick = viewModel::launchBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
