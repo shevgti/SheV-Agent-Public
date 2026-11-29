@@ -2197,6 +2197,20 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = SheVAgentAdkTools.CREATE_WORKSPACE_TEXT_FILE_ID,
+                    title = "Создание текстового файла в рабочей папке",
+                    description = "Создаёт новый UTF-8 файл только в выбранной пользователем SAF-папке; существующие файлы не перезаписывает; запись проверяется чтением",
+                    capabilities = setOf(AgentCapability.WRITE_PROJECT_FILES),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("fileName", ToolInputType.STRING, required = true, maxLength = 120),
+                            ToolInputField("content", ToolInputType.STRING, required = true, maxLength = 512 * 1024)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = SheVAgentAdkTools.DEVICE_ACTION_TOOL_ID,
                     title = "Управление Android-экраном",
                     description = "Выполняет одно явное действие на видимом экране через включённую владельцем службу специальных возможностей",
@@ -2332,6 +2346,22 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             entries.joinToString("\n") { "${if (it.isDirectory) "[ПАПКА]" else "[ФАЙЛ]"} ${it.name} | ${it.mimeType} | ${it.uri}" })
                     } catch (failure: Exception) {
                         AgentToolResult(false, failure.message ?: "Не удалось просмотреть папку.", "WORKSPACE_LIST_FAILED")
+                    }
+                },
+                SheVAgentAdkTools.CREATE_WORKSPACE_TEXT_FILE_ID to AgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val fileName = payload?.get("fileName")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val content = payload?.get("content")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    try {
+                        val created = com.shev.agent.device.MegaAgentWorkspace.createTextFile(
+                            getApplication<Application>(), fileName, content
+                        )
+                        AgentToolResult(
+                            true,
+                            "Создан и проверен файл: ${created.name} | ${created.uri} | UTF-8 | ${content.toByteArray(Charsets.UTF_8).size} байт."
+                        )
+                    } catch (failure: Exception) {
+                        AgentToolResult(false, failure.message ?: "Не удалось создать файл.", "WORKSPACE_CREATE_FAILED")
                     }
                 },
                 SheVAgentAdkTools.DEVICE_ACTION_TOOL_ID to AgentTool { input ->
