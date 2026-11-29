@@ -154,6 +154,9 @@ internal class MegaAgentHarness(
                     }
                     return finalizeFromEvidence(
                         boundedRequest, observations, modelCalls, toolCalls,
+                        blockedReason = if (observations.isEmpty() && requiresToolEvidence(boundedRequest)) {
+                            "Модель не вызвала инструмент, необходимый для проверки запрошенного действия."
+                        } else null,
                         candidateAnswer = decision.answer,
                         onProgress = onProgress
                     )
@@ -271,7 +274,8 @@ internal class MegaAgentHarness(
             if (blockedReason != null) append("\nОграничение цикла: ").append(blockedReason)
         }
         var callsUsed = modelCalls
-        val answer = if (callsUsed < limits.maxModelCalls) {
+        val hardBlocked = observations.isEmpty() && blockedReason != null
+        val answer = if (!hardBlocked && callsUsed < limits.maxModelCalls) {
             val raw = model.generate(prompt.take(6_500), 220).trim()
             callsUsed++
             when (val parsed = parseDecision(raw)) {
@@ -291,11 +295,21 @@ internal class MegaAgentHarness(
             }
             if (blockedReason != null) append(' ').append(blockedReason)
         }
-        val finalAnswer = answer.takeIf { it.isNotBlank() } ?: safeFallback
-        onProgress(Progress(Phase.COMPLETED, "Проверка завершена.", toolCalls, limits.maxToolSteps))
+        val unresolved = observations.filterNot { it.success }
+        val baseAnswer = answer.takeIf { it.isNotBlank() } ?: safeFallback
+        val finalAnswer = if (unresolved.isEmpty()) baseAnswer else {
+            baseAnswer + "\\n\\nНе выполнено или не подтверждено: " +
+                unresolved.joinToString { "${it.toolId} (${it.status})" } + "."
+        }
+        onProgress(Progress(
+            if (hardBlocked || unresolved.isNotEmpty()) Phase.BLOCKED else Phase.COMPLETED,
+            if (hardBlocked || unresolved.isNotEmpty()) "Есть неподтверждённые действия." else "Проверка завершена.",
+            toolCalls,
+            limits.maxToolSteps
+        ))
         return Report(
             answer = finalAnswer,
-            phase = Phase.COMPLETED,
+            phase = if (hardBlocked || unresolved.isNotEmpty()) Phase.BLOCKED else Phase.COMPLETED,
             modelCalls = callsUsed,
             toolCalls = toolCalls,
             observations = observations.map { it.render() },
