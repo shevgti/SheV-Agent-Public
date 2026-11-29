@@ -1,3 +1,8 @@
+import java.net.HttpURLConnection
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -6,9 +11,84 @@ plugins {
 
 val configuredVersionCode = providers.gradleProperty("SHEV_VERSION_CODE")
     .map { it.toInt() }
-    .getOrElse(36)
+    .getOrElse(55)
 require(configuredVersionCode > 0) {
     "SHEV_VERSION_CODE must be a positive Android versionCode."
+}
+
+// The ARM64 inference engine is part of the APK. Only the multi-gigabyte GGUF
+// weights are downloaded by the user after installation.
+val bonsaiRuntimeJniDir = layout.buildDirectory.dir("generated/bonsaiRuntimeJni")
+val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
+    val outputDirectory = bonsaiRuntimeJniDir.get().asFile
+    outputs.dir(outputDirectory)
+    doLast {
+        val runtimeTag = "bonsai-android-arm64-latest"
+        val archiveName = "bonsai-llama-android-arm64.zip"
+        val expectedSha256 = "0210059128ea3f3f3cfc979715816eac0a0157249a6168e420849702a8700095"
+        val archive = layout.buildDirectory.file("downloads/$archiveName").get().asFile
+        archive.parentFile.mkdirs()
+        if (!archive.isFile) {
+            val url = URI("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName").toURL()
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 30_000
+                readTimeout = 120_000
+                setRequestProperty("User-Agent", "MegaAgent-Android-Build")
+            }
+            connection.getInputStream().use { input ->
+                archive.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        archive.inputStream().buffered().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        check(actualSha256 == expectedSha256) {
+            "Pinned Bonsai ARM64 runtime checksum mismatch: $actualSha256"
+        }
+        outputDirectory.deleteRecursively()
+        val arm64Directory = outputDirectory.resolve("arm64-v8a")
+        check(arm64Directory.mkdirs()) { "Cannot create generated ARM64 JNI directory." }
+        ZipInputStream(archive.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val relative = entry.name.replace('\\', '/')
+                require(!relative.startsWith("/") && relative.split('/').none { it == ".." }) {
+                    "Bonsai runtime archive contains an unsafe path."
+                }
+                if (!entry.isDirectory && relative.startsWith("lib/") && relative.endsWith(".so")) {
+                    val libraryName = relative.substringAfterLast('/')
+                    // The app already ships its canonical NDK C++ runtime in src/main/jniLibs.
+                    // Do not extract a second copy from Bonsai: AGP rejects duplicate JNI paths.
+                    val appLibcxx = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libc++_shared.so").asFile
+                    if (libraryName != "libc++_shared.so" || !appLibcxx.isFile) {
+                        val destination = arm64Directory.resolve(libraryName)
+                        destination.outputStream().buffered().use { output -> zip.copyTo(output) }
+                    }
+                }
+                zip.closeEntry()
+            }
+        }
+        val appLibcxx = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libc++_shared.so").asFile
+        check(appLibcxx.isFile || arm64Directory.resolve("libc++_shared.so").isFile) {
+            "Bonsai runtime and app are both missing libc++_shared.so."
+        }
+        listOf(
+            "libggml-base.so",
+            "libggml-cpu.so",
+            "libggml.so",
+            "libllama.so",
+            "libbonsai_jni.so"
+        ).forEach { name ->
+            check(arm64Directory.resolve(name).isFile) { "Bonsai runtime archive is missing $name." }
+        }
+    }
 }
 
 android {
@@ -16,10 +96,10 @@ android {
     compileSdk = 37
     defaultConfig {
         applicationId = "com.shev.agent"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 35
         versionCode = configuredVersionCode
-        versionName = "0.3.2"
+        versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val githubClientId = providers.gradleProperty("GITHUB_CLIENT_ID")
             .orElse(providers.environmentVariable("GITHUB_CLIENT_ID"))
@@ -61,6 +141,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 }
+
+android.sourceSets.getByName("main").jniLibs.directories.add(bonsaiRuntimeJniDir.get().asFile.absolutePath)
+tasks.named("preBuild").configure { dependsOn(prepareBonsaiRuntime) }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
@@ -69,12 +153,17 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     implementation("com.google.code.gson:gson:2.11.0")
+
+    // Agentic WebView: semantic DOM snapshots, stable element refs and verified browser actions for Bonsai.
+    implementation("dev.shantoislam.agenticwebview:browser-webview:0.3.1")
+    implementation("dev.shantoislam.agenticwebview:agent-tools:0.3.1")
 
     // Optional offline Russian neural TTS runtime; model weights are downloaded on demand.
     implementation("com.k2fsa:sherpa-onnx:v2.0.1@aar")
