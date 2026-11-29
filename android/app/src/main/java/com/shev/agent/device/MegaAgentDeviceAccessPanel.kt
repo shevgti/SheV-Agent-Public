@@ -114,6 +114,7 @@ fun MegaAgentDeviceAccessPanel() {
             StatusLine("Рабочая папка", !workspace.isNullOrBlank())
             StatusLine("Уведомления", notifications)
 
+            TextButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("Обновить статусы после возврата из настроек") }
             Button(onClick = { runtimeLauncher.launch(runtimePermissions.toTypedArray()) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Запросить обычные разрешения")
             }
