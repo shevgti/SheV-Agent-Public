@@ -940,33 +940,18 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     descriptors = emptyList()
                     skills = ""
                 }
-                val team = BonsaiAgentTeam(backend, descriptors) { descriptor, capability, input ->
+                val harness = MegaAgentHarness(backend, descriptors) { request ->
                     val activeExecutor = executor
                         ?: throw IllegalStateException("Инструменты не инициализированы для обычного диалога.")
                     val activeContext = context
                         ?: throw IllegalStateException("Контекст разрешений не инициализирован для обычного диалога.")
-                    val result = activeExecutor.executeSuspending(
-                        AgentToolRequest(
-                            toolId = descriptor.id,
-                            capability = capability,
-                            input = input
-                        ),
-                        activeContext
-                    )
-                    buildString {
-                        append("status=").append(result.status.name)
-                        result.result?.let { toolResult ->
-                            append("; success=").append(toolResult.success)
-                            if (toolResult.output.isNotBlank()) append("; output=").append(toolResult.output.take(8_000))
-                            toolResult.errorCode?.let { append("; error=").append(it) }
-                        }
-                        result.postconditionEvidence?.let { evidence ->
-                            append("; verified=").append(evidence.verified)
-                            append("; evidence=").append(evidence.reference)
-                        }
-                    }
+                    activeExecutor.executeSuspending(request, activeContext)
                 }
-                val answer = team.answer(conversationContext, message, skills)
+                val answer = harness.run(
+                    request = message,
+                    conversationContext = conversationContext,
+                    verifiedSkillContext = skills
+                ).answer
                 check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
                 dao.appendConversationMessage(
                     ConversationMessageEntity(
