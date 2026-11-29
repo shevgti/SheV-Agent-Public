@@ -788,7 +788,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         bonsaiModelInstalled = true,
                         bonsaiRuntimeInstalled = true,
                         bonsaiReady = true,
-                        bonsaiStage = "Bonsai запущена и проверена",
+                        bonsaiStage = backend.accelerationStatus,
                         busy = false
                     )
                 }

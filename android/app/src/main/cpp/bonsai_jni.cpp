@@ -1,6 +1,10 @@
 #include <jni.h>
 #include "llama.h"
+#include "ggml-backend.h"
 #include <algorithm>
+#include <cctype>
+#include <mutex>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -8,7 +12,18 @@ struct BonsaiHandle {
     llama_model * model = nullptr;
     uint32_t context_size = 2048;
     int threads = 4;
+    bool opencl = false;
+    std::string acceleration_status;
 };
+
+static std::mutex model_log_mutex;
+static std::string model_load_log;
+
+static void capture_model_log(enum ggml_log_level, const char * message, void *) {
+    if (!message) return;
+    std::lock_guard<std::mutex> lock(model_log_mutex);
+    model_load_log.append(message);
+}
 
 static void throw_java(JNIEnv * env, const char * message) {
     jclass type = env->FindClass("java/lang/IllegalStateException");
@@ -16,13 +31,37 @@ static void throw_java(JNIEnv * env, const char * message) {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring model_path, jint context_size, jint threads) {
+Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring model_path, jstring runtime_dir, jint context_size, jint threads) {
     const char * path = env->GetStringUTFChars(model_path, nullptr);
     if (!path) return 0;
+    const char * runtime = env->GetStringUTFChars(runtime_dir, nullptr);
+    if (!runtime) { env->ReleaseStringUTFChars(model_path, path); return 0; }
     llama_backend_init();
+    ggml_backend_load_all_from_path(runtime);
+    env->ReleaseStringUTFChars(runtime_dir, runtime);
+    bool has_opencl = false;
+    for (size_t i = 0; i < ggml_backend_reg_count(); ++i) {
+        auto reg = ggml_backend_reg_get(i);
+        const char * name = ggml_backend_reg_name(reg);
+        if (!name || ggml_backend_reg_dev_count(reg) <= 0) continue;
+        std::string normalized(name);
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+            [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+        if (normalized.find("OPENCL") != std::string::npos) { has_opencl = true; break; }
+    }
+    {
+        std::lock_guard<std::mutex> lock(model_log_mutex);
+        model_load_log.clear();
+    }
+    llama_log_set(capture_model_log, nullptr);
     auto params = llama_model_default_params();
-    params.n_gpu_layers = 0;
+    params.n_gpu_layers = has_opencl ? -1 : 0;
     llama_model * model = llama_model_load_from_file(path, params);
+    if (!model && has_opencl) {
+        params.n_gpu_layers = 0;
+        model = llama_model_load_from_file(path, params);
+        has_opencl = false;
+    }
     env->ReleaseStringUTFChars(model_path, path);
     if (!model) {
         throw_java(env, "Не удалось загрузить веса Bonsai.");
@@ -32,6 +71,23 @@ Java_com_shev_agent_model_BonsaiJni_nativeLoad(JNIEnv * env, jclass, jstring mod
     handle->model = model;
     handle->context_size = static_cast<uint32_t>(context_size);
     handle->threads = std::max(1, static_cast<int>(threads));
+    handle->opencl = has_opencl;
+    std::string load_log;
+    {
+        std::lock_guard<std::mutex> lock(model_log_mutex);
+        load_log = model_load_log;
+    }
+    std::smatch offload_match;
+    const std::regex offload_pattern("offloaded ([0-9]+)/([0-9]+) layers to GPU");
+    if (has_opencl && std::regex_search(load_log, offload_match, offload_pattern) && std::stoi(offload_match[1].str()) > 0) {
+        handle->acceleration_status = "GPU OpenCL: выгружено " + offload_match[1].str() + "/" +
+            offload_match[2].str() + " слоёв; CPU-потоков: " + std::to_string(handle->threads);
+    } else if (has_opencl) {
+        handle->acceleration_status = "OpenCL-устройство найдено, но выгрузка слоёв модели на GPU не подтверждена; CPU-потоков: " +
+            std::to_string(handle->threads) + ". Возможна несовместимость квантования.";
+    } else {
+        handle->acceleration_status = "CPU-режим: OpenCL GPU недоступен; CPU-потоков: " + std::to_string(handle->threads);
+    }
     return reinterpret_cast<jlong>(handle);
 }
 
@@ -116,6 +172,13 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         return nullptr;
     }
     return env->NewStringUTF(result.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_shev_agent_model_BonsaiJni_nativeRuntimeInfo(JNIEnv * env, jclass, jlong raw) {
+    auto * handle = reinterpret_cast<BonsaiHandle *>(raw);
+    if (!handle) return env->NewStringUTF("Bonsai runtime не загружен.");
+    return env->NewStringUTF(handle->acceleration_status.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL

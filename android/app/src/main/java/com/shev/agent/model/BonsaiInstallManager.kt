@@ -39,6 +39,8 @@ class BonsaiInstallManager(context: Context) {
         Build.SUPPORTED_ABIS.any { it == "arm64-v8a" } &&
             listOf(
                 "libc++_shared.so",
+                "libOpenCL.so",
+                "libggml-opencl.so",
                 "libggml-base.so",
                 "libggml-cpu.so",
                 "libggml.so",

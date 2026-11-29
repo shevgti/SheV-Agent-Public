@@ -5,6 +5,12 @@ import java.io.File
 
 /** Owns one loaded native Bonsai model. Calls are serialized across all specialist roles. */
 internal class BonsaiNativeBackend private constructor(private var handle: Long) : Closeable {
+    val accelerationStatus: String
+        @Synchronized get() {
+            check(handle != 0L) { "Bonsai backend is closed." }
+            return BonsaiJni.nativeRuntimeInfo(handle)
+        }
+
     @Synchronized
     fun generate(prompt: String, maxTokens: Int = 256): String {
         check(handle != 0L) { "Bonsai backend is closed." }
@@ -38,15 +44,15 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
             require(modelFile.isFile) { "Файл Bonsai GGUF не найден." }
             require(contextSize in 512..8192) { "Недопустимый размер контекста." }
             if (!librariesLoaded) {
-                listOf("libc++_shared.so", "libggml-base.so", "libggml-cpu.so", "libggml.so", "libllama.so", "libbonsai_jni.so").forEach { name ->
+                listOf("libc++_shared.so", "libOpenCL.so", "libggml-base.so", "libggml-cpu.so", "libggml.so", "libllama.so", "libbonsai_jni.so").forEach { name ->
                     val library = File(runtimeLibDirectory, name)
                     require(library.isFile) { "Не найдена библиотека $name." }
                     System.load(library.absolutePath)
                 }
                 librariesLoaded = true
             }
-            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
-            val nativeHandle = BonsaiJni.nativeLoad(modelFile.absolutePath, contextSize, threads)
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+            val nativeHandle = BonsaiJni.nativeLoad(modelFile.absolutePath, runtimeLibDirectory.absolutePath, contextSize, threads)
             check(nativeHandle != 0L) { "llama.cpp не смог загрузить Bonsai GGUF." }
             return BonsaiNativeBackend(nativeHandle)
         }
@@ -54,7 +60,8 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
 }
 
 private object BonsaiJni {
-    @JvmStatic external fun nativeLoad(modelPath: String, contextSize: Int, threads: Int): Long
+    @JvmStatic external fun nativeLoad(modelPath: String, runtimeDirectory: String, contextSize: Int, threads: Int): Long
     @JvmStatic external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int): String
+    @JvmStatic external fun nativeRuntimeInfo(handle: Long): String
     @JvmStatic external fun nativeRelease(handle: Long)
 }
