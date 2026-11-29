@@ -8,6 +8,7 @@ import com.shev.agent.tools.AgentToolExecutionStatus
 import com.shev.agent.tools.AgentToolRequest
 import com.shev.agent.tools.AgentToolResult
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 
 /**
  * MegaAgent's own execution harness for Bonsai 4B.
@@ -214,6 +215,8 @@ internal class MegaAgentHarness(
                                 input = decision.input
                             )
                         )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (failure: Exception) {
                         AgentToolExecutionResult(
                             AgentToolExecutionStatus.HANDLER_FAILED,
