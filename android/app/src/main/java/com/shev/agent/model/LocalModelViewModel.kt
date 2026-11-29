@@ -896,27 +896,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 // races the asynchronous startup seeding job.
                 runCatching { skillLibrary.seedBuiltInSkills() }
                 val skills = skillLibrary.buildContext(message)
-                val team = BonsaiAgentTeam(backend, descriptors) { descriptor, capability, input ->
-                    val result = executor.executeSuspending(
-                        AgentToolRequest(
-                            toolId = descriptor.id,
-                            capability = capability,
-                            input = input
-                        ),
-                        context
-                    )
-                    buildString {
-                        append("status=").append(result.status.name)
-                        result.result?.let { toolResult ->
-                            append("; success=").append(toolResult.success)
-                            if (toolResult.output.isNotBlank()) append("; output=").append(toolResult.output.take(8_000))
-                            toolResult.errorCode?.let { append("; error=").append(it) }
-                        }
-                        result.postconditionEvidence?.let { evidence ->
-                            append("; verified=").append(evidence.verified)
-                            append("; evidence=").append(evidence.reference)
-                        }
-                    }
+                val team = BonsaiAgentTeam(backend, descriptors) { toolRequest ->
+                    executor.executeSuspending(toolRequest, context)
                 }
                 val answer = team.answer(conversationContext, message, skills)
                 check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
