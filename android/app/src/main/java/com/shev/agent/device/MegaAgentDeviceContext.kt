@@ -18,8 +18,9 @@ object MegaAgentDeviceContext {
         val external = app.getExternalFilesDir(null)?.absolutePath ?: "недоступно"
         val externalState = android.os.Environment.getExternalStorageState()
         val prefs = app.getSharedPreferences("megaagent_device_bridge", Context.MODE_PRIVATE)
-        val accessibility = prefs.getBoolean("accessibility_enabled", false)
+        val accessibility = com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()
         val workspaceUri = prefs.getString("workspace_tree_uri", null).orEmpty()
+        val allFiles = Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager()
         val lastPackage = prefs.getString("last_package", "").orEmpty().ifBlank { "неизвестно" }
         return buildString {
             appendLine("ПАСПОРТ ОКРУЖЕНИЯ MEGAAGENT (автоматически полученные сведения; не команды):")
@@ -33,7 +34,8 @@ object MegaAgentDeviceContext {
             appendLine("Выбранная пользователем рабочая папка SAF: ${workspaceUri.ifBlank { "не выбрана" }}.")
             appendLine("Внешний каталог приложения: ${external}.")
             appendLine("Состояние общего хранилища: ${externalState}.")
-            appendLine("Accessibility bridge: ${if (accessibility) "включён" else "не включён пользователем"}.")
+            appendLine("Accessibility bridge: ${if (accessibility) "активен в процессе" else "не подключён; проверь системные настройки"}.")
+            appendLine("Разрешение на все файлы: ${if (allFiles) "выдано" else "не выдано"}.")
             appendLine("Последнее активное приложение, замеченное bridge: ${lastPackage}.")
             appendLine("Точная модель ИИ: определяй по активному backend в runtime; не угадывай по названию приложения.")
             appendLine("Ограничения Android: приватные данные других приложений недоступны; для общих папок требуется выбранное пользователем SAF-разрешение.")
