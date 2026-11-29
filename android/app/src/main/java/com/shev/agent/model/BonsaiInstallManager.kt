@@ -166,6 +166,7 @@ class BonsaiInstallManager(context: Context) {
     }
 
     companion object {
+        // Primary MegaAgent model: PrismML Ternary Bonsai 2 4B, GGUF Q2_0.
         const val MODEL_REPOSITORY = "prism-ml/Ternary-Bonsai-2-4B-gguf"
         const val MODEL_REVISION = "8d6557168168f91ea6697a4a49ed2ef622b53adb"
         const val MODEL_FILE = "Ternary-Bonsai-2-4B-Q2_0.gguf"
