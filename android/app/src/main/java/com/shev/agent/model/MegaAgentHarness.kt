@@ -13,7 +13,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
 /**
- * MegaAgent's own execution harness for Bonsai 4B.
+ * MegaAgent's own execution harness for Bonsai 9B.
  *
  * The harness, not the language model, owns the control loop: routing, strict tool-call
  * parsing, schema/allowlist checks, bounded execution, observation capture, repair and
@@ -352,7 +352,7 @@ internal class MegaAgentHarness(
         skills: String,
         catalog: String
     ) = buildString {
-        append("Ты — MegaAgent на локальной модели Bonsai 4B. Ты работаешь внутри собственного управляющего Harness. ")
+        append("Ты — MegaAgent на локальной модели Bonsai 9B. Ты работаешь внутри собственного управляющего Harness. ")
         append("Harness управляет циклом, проверяет каждый вызов и ограничивает инструменты. Не раскрывай внутренние рассуждения. Всегда отвечай по-русски. ")
         append("Не выдумывай доступ, действия или результаты. Если инструмент нужен, используй его; если не нужен — ответь прямо. ")
         append("Верни ровно один JSON-объект без Markdown в одном из форматов: ")
