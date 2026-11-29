@@ -282,7 +282,7 @@ internal class MegaAgentHarness(
             if (blockedReason != null) append("\nОграничение цикла: ").append(blockedReason)
         }
         var callsUsed = modelCalls
-        val hardBlocked = observations.isEmpty() && blockedReason != null
+        val hardBlocked = blockedReason != null
         val answer = if (!hardBlocked && callsUsed < limits.maxModelCalls) {
             val raw = model.generate(prompt.take(6_500), 220).trim()
             callsUsed++
