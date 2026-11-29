@@ -300,7 +300,7 @@ class MegaAgentHarnessTest {
                 listOf(searchTool),
                 executeTool = {
                     executed++
-                    kotlinx.coroutines.delay(100)
+                    kotlinx.coroutines.delay(2_000)
                     AgentToolExecutionResult(
                         AgentToolExecutionStatus.COMPLETED,
                         AgentToolResult(true, "late result")
