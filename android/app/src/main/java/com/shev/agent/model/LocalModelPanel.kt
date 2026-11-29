@@ -352,7 +352,7 @@ fun LocalModelPanel(
                         Text("Доступ к устройству", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         MegaAgentDeviceAccessPanel()
                         Text("Локальная модель", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface))
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
