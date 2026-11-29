@@ -2309,7 +2309,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 val action = payload?.get("action")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
                 val text = payload?.get("text")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
                 val sensitiveLabel = Regex(
-                    "(?i)(оплат|плат[её]ж|удал|отправ|публи|куп|заказ|подпис|сброс|разрешить|доступ|включить|подтверд|delete|send|publish|pay|buy|purchase|confirm|subscribe|reset|allow|grant|^да$|^ок$|^ok$|^yes$)"
+                    "(?i)(оплат|плат[её]ж|удал|отправ|публи|куп|заказ|подпис|сброс|разрешить|доступ|включить|подтверд|продолж|соглас|принят|delete|send|publish|pay|buy|purchase|confirm|continue|accept|agree|subscribe|reset|allow|grant|^да$|^ок$|^ok$|^yes$)"
                 )
                 when (action) {
                     "inspect" -> {
