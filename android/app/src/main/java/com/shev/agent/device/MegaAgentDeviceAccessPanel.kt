@@ -51,6 +51,7 @@ fun MegaAgentDeviceAccessPanel() {
                 add(Manifest.permission.READ_MEDIA_IMAGES)
                 add(Manifest.permission.READ_MEDIA_VIDEO)
                 add(Manifest.permission.READ_MEDIA_AUDIO)
+                if (Build.VERSION.SDK_INT >= 34) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
                 add(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 add(Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -98,7 +99,8 @@ fun MegaAgentDeviceAccessPanel() {
     val media = if (Build.VERSION.SDK_INT >= 33) {
         granted(Manifest.permission.READ_MEDIA_IMAGES) ||
             granted(Manifest.permission.READ_MEDIA_VIDEO) ||
-            granted(Manifest.permission.READ_MEDIA_AUDIO)
+            granted(Manifest.permission.READ_MEDIA_AUDIO) ||
+            (Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
     } else granted(Manifest.permission.READ_EXTERNAL_STORAGE)
     val mic = granted(Manifest.permission.RECORD_AUDIO)
     val notifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
