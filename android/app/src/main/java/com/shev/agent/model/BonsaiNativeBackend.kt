@@ -11,6 +11,8 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
             return BonsaiJni.nativeRuntimeInfo(handle)
         }
 
+    fun generate(prompt: String): String = generate(prompt, 256)
+
     @Synchronized
     override fun generate(prompt: String, maxTokens: Int): String {
         check(handle != 0L) { "Bonsai backend is closed." }
