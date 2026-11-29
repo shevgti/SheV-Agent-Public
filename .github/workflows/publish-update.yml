@@ -145,9 +145,12 @@ jobs:
               ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=100"],
               text=True,
           )
+          # Preview releases 55/56 are the installed migration baseline too.
+          # Include every published non-draft release so the next versionCode is
+          # always higher than any build already distributed to testers.
           releases = [
               item for item in json.loads(raw)
-              if not item.get("draft") and not item.get("prerelease")
+              if not item.get("draft")
           ]
           if not releases:
               raise SystemExit("No published release found; refusing to guess the previous versionCode.")
@@ -230,4 +233,6 @@ jobs:
             release-package/app-debug.apk
             release-package/app-debug.apk.sha256
             release-package/build-info.txt
+          prerelease: false
+          make_latest: true
           fail_on_unmatched_files: true
