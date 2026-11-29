@@ -354,33 +354,32 @@ fun LocalModelPanel(
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("Ternary Bonsai 2 · 9B", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                Text("Локальная модель работает непосредственно на телефоне. Облачные ключи и сторонние AI-подключения для неё не нужны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Файл: Ternary-Bonsai-2-9B-Q2_0.gguf · GGUF Q2_0 · около 2,56 ГБ", style = MaterialTheme.typography.bodySmall)
+                                Text("Gemma 4 E4B · 4B", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("Основной интеллект MegaAgent. Работает локально, без API-ключей и облачных запросов.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Файл: gemma-4-E4B-it.litertlm · около 3,66 ГБ · Apache 2.0", style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     when {
-                                        state.bonsaiReady -> "Модель запущена и прошла короткий тест генерации."
-                                        state.bonsaiModelInstalled -> "Файл модели установлен и проверен."
-                                        state.bonsaiRuntimeInstalled -> "ARM64-движок установлен; модель ещё не установлена."
-                                        else -> "Модель и ARM64-движок ещё не установлены."
+                                        state.ready -> "Модель запущена. Ускорение: ${state.backendName ?: "не определено"}."
+                                        state.verified -> "Файл скачан и проверен SHA-256. Осталось запустить модель."
+                                        state.progress != null -> "Загружаю и проверяю модель…"
+                                        else -> "Модель ещё не установлена. Для загрузки нужно около 4,2 ГБ свободного места."
                                     },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall
                                 )
-                                if (state.bonsaiProgress != null) {
-                                    LinearProgressIndicator(progress = { state.bonsaiProgress ?: 0f }, modifier = Modifier.fillMaxWidth())
-                                    Text(state.bonsaiStage ?: "Установка Bonsai")
-                                    TextButton(onClick = viewModel::cancelBonsaiInstall) { Text("Отменить") }
-                                } else if (!state.bonsaiModelInstalled || !state.bonsaiRuntimeInstalled) {
-                                    Button(onClick = viewModel::installBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (state.bonsaiModelInstalled || state.bonsaiRuntimeInstalled) "Установить недостающий компонент" else "Скачать Bonsai 9B")
+                                if (state.progress != null) {
+                                    LinearProgressIndicator(progress = { state.progress ?: 0f }, modifier = Modifier.fillMaxWidth())
+                                    TextButton(onClick = viewModel::cancelDownload) { Text("Отменить загрузку") }
+                                } else if (!state.verified) {
+                                    Button(onClick = viewModel::download, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Скачать Gemma 4 E4B")
                                     }
-                                } else if (!state.bonsaiReady) {
-                                    Button(onClick = viewModel::launchBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Запустить и проверить") }
+                                } else if (!state.ready) {
+                                    Button(onClick = viewModel::launchAgent, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (state.busy) "Запускаю Gemma 4 E4B…" else "Запустить и проверить")
+                                    }
                                 } else {
-                                    Button(onClick = viewModel::selectBonsaiModel, modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (state.useBonsai) "Bonsai выбрана для чата" else "Выбрать Bonsai для чата")
-                                    }
+                                    Text("Gemma 4 E4B выбрана для основного чата.", color = MaterialTheme.colorScheme.primary)
                                 }
                                 Text(state.deviceSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -457,34 +456,34 @@ fun LocalModelPanel(
         }
 
 
-        if (!state.bonsaiReady) {
+        if (!state.ready) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Основной интеллект · Bonsai 9B", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Основной интеллект · Gemma 4 E4B", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         when {
-                            state.bonsaiModelInstalled && state.bonsaiRuntimeInstalled -> "Файлы Bonsai проверены. Осталось запустить модель в памяти."
-                            state.bonsaiModelInstalled -> "Файл модели установлен, но встроенный движок APK не найден. Нужна корректная сборка MegaAgent."
-                            else -> "Установи Bonsai один раз. Другие языковые модели для работы MegaAgent не нужны."
+                            state.verified && state.busy -> "Запускаю локальную модель и проверяю GPU/CPU backend."
+                            state.verified -> "Модель скачана и проверена. Запусти её для начала работы."
+                            state.progress != null -> "Загружаю Gemma 4 E4B…"
+                            else -> "Скачай Gemma 4 E4B. Для файла и временного резерва нужно около 4,2 ГБ."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (state.bonsaiProgress != null) {
-                        LinearProgressIndicator(progress = { state.bonsaiProgress ?: 0f }, modifier = Modifier.fillMaxWidth())
-                        Text(state.bonsaiStage ?: "Установка Bonsai")
-                        TextButton(onClick = viewModel::cancelBonsaiInstall) { Text("Отменить") }
-                    } else if (!state.bonsaiModelInstalled || !state.bonsaiRuntimeInstalled) {
-                        Button(onClick = viewModel::installBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                            Text("Скачать и установить Bonsai 9B")
+                    if (state.progress != null) {
+                        LinearProgressIndicator(progress = { state.progress ?: 0f }, modifier = Modifier.fillMaxWidth())
+                        TextButton(onClick = viewModel::cancelDownload) { Text("Отменить загрузку") }
+                    } else if (!state.verified) {
+                        Button(onClick = viewModel::download, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                            Text("Скачать Gemma 4 E4B")
                         }
                     } else {
-                        Button(onClick = viewModel::launchBonsai, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (state.busy) "Запускаю Bonsai…" else "Запустить Bonsai")
+                        Button(onClick = viewModel::launchAgent, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (state.busy) "Запускаю Gemma 4 E4B…" else "Запустить Gemma 4 E4B")
                         }
                     }
                 }
@@ -621,7 +620,7 @@ fun LocalModelPanel(
             ) { Text(if (voiceConversation && state.busy) "↻" else if (voiceConversation) "■" else "🎙") }
             Button(
                 onClick = viewModel::send,
-                enabled = state.prompt.isNotBlank() && !state.busy && state.bonsaiProgress == null,
+                enabled = state.prompt.isNotBlank() && !state.busy && state.progress == null,
                 shape = CircleShape
             ) { Text("➤") }
         }
