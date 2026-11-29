@@ -2,13 +2,6 @@ name: Codex App Server Android cross-build
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - "feat/codex-app-server-android-native"
-      - "megaagent/bonsai-4b-mobile"
-    paths:
-      - "android/**"
-      - ".github/workflows/codex-android-runtime.yml"
 
 concurrency:
   group: codex-android-build-${{ github.head_ref || github.ref }}
