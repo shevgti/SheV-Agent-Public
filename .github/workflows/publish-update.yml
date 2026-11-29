@@ -231,6 +231,15 @@ jobs:
           file codex/codex-rs/target/aarch64-linux-android/release/codex-app-server
           "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h codex/codex-rs/target/aarch64-linux-android/release/codex-app-server | head -30
 
+      - name: Stage complete Android runtime artifact
+        run: |
+          mkdir -p codex-runtime
+          install -m 0755 codex/codex-rs/target/aarch64-linux-android/release/codex-app-server codex-runtime/libcodex_app_server.so
+          install -m 0644 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" codex-runtime/libc++_shared.so
+          test -s codex-runtime/libcodex_app_server.so
+          test -s codex-runtime/libc++_shared.so
+          sha256sum codex-runtime/*.so
+
 
       - name: Embed Codex runtime into APK
         working-directory: android
