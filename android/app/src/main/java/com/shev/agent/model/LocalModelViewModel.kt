@@ -1185,7 +1185,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     summaryThroughMessageId = summaryCheckpoint,
                     environmentContext = com.shev.agent.device.MegaAgentDeviceContext.describe(
                         getApplication(),
-                        "Gemma 4 E4B · LiteRT-LM · \${active.backendName}"
+                        "Gemma 4 E4B · LiteRT-LM · ${active.backendName}"
                     )
                 )
                 dao.appendConversationMessage(
@@ -1206,15 +1206,15 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             .filter { it.isNotBlank() }
                             .joinToString("")
                         if (event.partial && eventText.isNotBlank()) {
-                            mutableState.update { it.copy(streamingMessage = "SheV: \${eventText.take(12_000)}") }
+                            mutableState.update { it.copy(streamingMessage = "SheV: ${eventText.take(12_000)}") }
                         } else if (eventText.isNotBlank()) {
                             answer.append(eventText)
-                            mutableState.update { it.copy(streamingMessage = "SheV: \${answer.toString().take(12_000)}") }
+                            mutableState.update { it.copy(streamingMessage = "SheV: ${answer.toString().take(12_000)}") }
                         }
                         if (!event.errorMessage.isNullOrBlank()) modelError = event.errorMessage
                     }
                 }
-                modelError?.let { throw IllegalStateException("Ошибка Gemma 4 E4B: \$it") }
+                modelError?.let { throw IllegalStateException("Ошибка Gemma 4 E4B: $it") }
                 val result = answer.toString().trim()
                 check(result.isNotBlank()) { "Gemma 4 E4B не вернула текстовый ответ." }
                 dao.appendConversationMessage(
@@ -1228,7 +1228,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_COMPLETE)
                 mutableState.update {
-                    it.copy(messages = it.messages + "SheV: \$result", streamingMessage = null)
+                    it.copy(messages = it.messages + "SheV: $result", streamingMessage = null)
                 }
             } catch (cancelled: CancellationException) {
                 runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
