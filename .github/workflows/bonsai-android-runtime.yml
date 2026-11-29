@@ -147,7 +147,7 @@ jobs:
           Build: Release, shared libraries, KleidiAI enabled, OpenMP disabled, Adreno OpenCL backend enabled
           OpenCL-Headers: 82f60316cc142e7b21dc1d8983b26de18858fbd9
           OpenCL ICD Loader: d0be526adb156de7f701024acc811182c984d4c5
-          Model target: Ternary Bonsai 2 9B GGUF
+          Model target: Ternary Bonsai 2 4B GGUF
           This package is a native runtime component, not an APK and not a standalone installer.
           EOF
           (cd bonsai-runtime && zip -qr ../bonsai-llama-android-arm64.zip lib BUILD-METADATA.txt)
