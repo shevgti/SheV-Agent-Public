@@ -127,9 +127,13 @@ internal class MegaAgentHarness(
                     return Report(lastModelText, Phase.COMPLETED, modelCalls, toolCalls, emptyList())
                 }
                 return finalizeFromEvidence(
-                    boundedRequest, observations, modelCalls, toolCalls,
-                    "Модель не вернула корректный структурированный ответ."
-                , onProgress)
+                    request = boundedRequest,
+                    observations = observations,
+                    modelCalls = modelCalls,
+                    toolCalls = toolCalls,
+                    blockedReason = "Модель не вернула корректный структурированный ответ.",
+                    onProgress = onProgress
+                )
             }
 
             when (decision) {
@@ -146,9 +150,12 @@ internal class MegaAgentHarness(
                 is Decision.Tool -> {
                     if (toolCalls >= limits.maxToolSteps) {
                         return finalizeFromEvidence(
-                            boundedRequest, observations, modelCalls, toolCalls,
-                            "Достигнут лимит инструментальных шагов.",
-                            onProgress
+                            request = boundedRequest,
+                            observations = observations,
+                            modelCalls = modelCalls,
+                            toolCalls = toolCalls,
+                            blockedReason = "Достигнут лимит инструментальных шагов.",
+                            onProgress = onProgress
                         )
                     }
                     val descriptor = tools.firstOrNull { it.id == decision.id }
@@ -223,9 +230,12 @@ internal class MegaAgentHarness(
         }
 
         return finalizeFromEvidence(
-            boundedRequest, observations, modelCalls, toolCalls,
-            "Исчерпан бюджет вызовов модели.",
-            onProgress
+            request = boundedRequest,
+            observations = observations,
+            modelCalls = callsUsed,
+            toolCalls = toolCalls,
+            blockedReason = "Исчерпан бюджет вызовов модели.",
+            onProgress = onProgress
         )
     }
 
@@ -249,9 +259,10 @@ internal class MegaAgentHarness(
             append("Наблюдения host-инструментов:\n").append(evidence)
             if (blockedReason != null) append("\nОграничение цикла: ").append(blockedReason)
         }
-        val answer = if (modelCalls < limits.maxModelCalls) {
+        var callsUsed = modelCalls
+        val answer = if (callsUsed < limits.maxModelCalls) {
             val raw = model.generate(prompt.take(6_500), 220).trim()
-            modelCalls++
+            callsUsed++
             (parseDecision(raw) as? Decision.Final)?.answer ?: raw
         } else ""
         val safeFallback = buildString {
