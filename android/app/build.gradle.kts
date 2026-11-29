@@ -87,7 +87,7 @@ android {
     compileSdk = 37
     defaultConfig {
         applicationId = "com.shev.agent"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 35
         versionCode = configuredVersionCode
         versionName = "MegaAgent 0.1.0"
@@ -144,12 +144,17 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     implementation("com.google.code.gson:gson:2.11.0")
+
+    // Agentic WebView: semantic DOM snapshots, stable element refs and verified browser actions for Bonsai.
+    implementation("dev.shantoislam.agenticwebview:browser-webview:0.3.1")
+    implementation("dev.shantoislam.agenticwebview:agent-tools:0.3.1")
 
     // Optional offline Russian neural TTS runtime; model weights are downloaded on demand.
     implementation("com.k2fsa:sherpa-onnx:v2.0.1@aar")

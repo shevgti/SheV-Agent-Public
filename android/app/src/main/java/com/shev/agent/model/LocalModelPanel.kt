@@ -94,6 +94,18 @@ fun LocalModelPanel(
             workspaceUri = uri.toString()
         }
     }
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        viewModel.completeGallerySelection(uri)
+    }
+    LaunchedEffect(state.galleryPickerRequestId) {
+        if (state.galleryPickerRequestId != null) {
+            galleryPicker.launch(
+                androidx.activity.result.PickVisualMediaRequest(
+                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                )
+            )
+        }
+    }
     var listening by remember { mutableStateOf(false) }
     var voiceConversation by remember { mutableStateOf(false) }
     var voiceStatus by remember { mutableStateOf("Нажми на микрофон, чтобы начать голосовой диалог") }
@@ -305,6 +317,10 @@ fun LocalModelPanel(
         if (state.messages.isNotEmpty()) chatListState.animateScrollToItem(state.messages.lastIndex)
     }
 
+    if (state.browserVisible) {
+        AgenticBrowserDialog(onDismiss = viewModel::closeAgentBrowser)
+    }
+
     if (showSettings) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showSettings = false },
@@ -425,6 +441,7 @@ fun LocalModelPanel(
                     DropdownMenuItem(text = { Text("Поручения") }, onClick = { showAppMenu = false; onOpenTasks() })
                     DropdownMenuItem(text = { Text("Инструменты и навыки") }, onClick = { showAppMenu = false; onOpenTools() })
                     DropdownMenuItem(text = { Text("Папка проекта") }, onClick = { showAppMenu = false; workspacePicker.launch(workspaceUri?.let { android.net.Uri.parse(it) }) })
+                    DropdownMenuItem(text = { Text("Браузер ИИ-агента") }, onClick = { showAppMenu = false; viewModel.openAgentBrowser() })
                     DropdownMenuItem(text = { Text("Проверить права телефона") }, onClick = {
                         showAppMenu = false
                         viewModel.setPrompt("Проверь права доступа к моему телефону и покажи, какие разрешения включены.")
@@ -492,6 +509,7 @@ fun LocalModelPanel(
                 )
             }
         } else {
+            SelectionContainer {
             LazyColumn(
                 state = chatListState,
                 modifier = Modifier.fillMaxSize(),
@@ -510,9 +528,7 @@ fun LocalModelPanel(
                             color = if (fromUser) Color(0xFF3158C8) else MaterialTheme.colorScheme.surface,
                             contentColor = if (fromUser) Color.White else MaterialTheme.colorScheme.onSurface
                         ) {
-                            SelectionContainer {
-                                Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
-                            }
+                            Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
                         }
                     }
                 }
@@ -524,13 +540,12 @@ fun LocalModelPanel(
                                 color = MaterialTheme.colorScheme.surface,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
-                                SelectionContainer {
-                                    Text(streaming.substringAfter(":").trim(), modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
-                                }
+                                Text(streaming.substringAfter(":").trim(), modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
                             }
                         }
                     }
                 }
+            }
             }
         }
 
