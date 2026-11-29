@@ -156,6 +156,43 @@ class MegaAgentHarnessTest {
     }
 
     @Test
+    fun highRiskMutationRequiresHostReadBackEvidence() {
+        val fileTool = AgentToolDescriptor(
+            id = "workspace.write_file",
+            title = "Записать файл",
+            description = "Записывает файл в выбранную рабочую папку",
+            capabilities = setOf(AgentCapability.WRITE_PROJECT_FILES),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("path", ToolInputType.STRING, required = true, maxLength = 80))
+            )
+        )
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Файл точно создан."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Файл успешно записан."}"""
+                        else ->
+                            """{"action":"tool","tool_id":"workspace.write_file","capability":"WRITE_PROJECT_FILES","input":{"path":"notes.txt"}}"""
+                    }
+                },
+                listOf(fileTool),
+                executeTool = {
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Запись вернула успех")
+                    )
+                }
+            ).run("Измени файл notes.txt.")
+        }
+
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.answer.contains("COMPLETED_UNVERIFIED"))
+        assertFalse(report.answer.contains("Файл точно создан"))
+    }
+
+    @Test
     fun ordinaryConversationCanReturnWithoutTools() {
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
