@@ -30,6 +30,7 @@ class MegaAgentHarnessTest {
         var sawObservation = false
         val model = BonsaiHarnessModel { prompt, _ ->
             when {
+                "Наблюдения host-инструментов:" in prompt -> "Проверка подтвердила найденный источник."
                 "Фактические результаты:" in prompt -> {
                     sawObservation = "status=COMPLETED" in prompt && "Найден официальный источник" in prompt
                     """{"action":"final","answer":"Нашёл источник."}"""
@@ -59,7 +60,8 @@ class MegaAgentHarnessTest {
     fun rejectsUnknownToolWithoutCallingExecutor() {
         var executed = 0
         val model = BonsaiHarnessModel { prompt, _ ->
-            if ("Фактические результаты:" in prompt) {
+            if ("Наблюдения host-инструментов:" in prompt) "Инструмент не разрешён; ничего не выполнялось."
+            else if ("Фактические результаты:" in prompt) {
                 """{"action":"final","answer":"Инструмент не разрешён."}"""
             } else {
                 """{"action":"tool","tool_id":"device.erase_everything","capability":"DELETE_OR_OVERWRITE_DATA","input":{}}"""
@@ -81,9 +83,10 @@ class MegaAgentHarnessTest {
     fun blocksRepeatedIdenticalToolCalls() {
         var executed = 0
         var calls = 0
-        val model = BonsaiHarnessModel { _, _ ->
+        val model = BonsaiHarnessModel { prompt, _ ->
             calls++
-            if (calls <= 2) {
+            if ("Наблюдения host-инструментов:" in prompt) "Один поиск выполнен; повтор заблокирован."
+            else if (calls <= 2) {
                 """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"один и тот же запрос"}}"""
             } else {
                 """{"action":"final","answer":"Остановил повтор."}"""
