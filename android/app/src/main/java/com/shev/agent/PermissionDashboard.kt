@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -145,8 +146,8 @@ private fun buildPermissionRows(
     } else {
         rows += DevicePermissionRow(
             "Уведомления",
-            true,
-            "отдельное runtime-разрешение не требуется на этой версии Android",
+            NotificationManagerCompat.from(context).areNotificationsEnabled(),
+            "уведомления приложения в системных настройках",
             { open(Settings.ACTION_APP_NOTIFICATION_SETTINGS, packageUri) }
         )
     }
