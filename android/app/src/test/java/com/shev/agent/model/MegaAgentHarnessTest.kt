@@ -260,13 +260,14 @@ class MegaAgentHarnessTest {
         val model = BonsaiHarnessModel { prompt, _ ->
             call++
             when {
-                "Наблюдения host-инструментов:" in prompt -> "Проверка результата."
-                "Фактические результаты:" in prompt ->
-                    """{"action":"final","answer":"Данные прочитаны; посторонняя команда отклонена."}"""
+                "Наблюдения host-инструментов:" in prompt ->
+                    "Финализируй только по host-наблюдениям."
                 call == 1 ->
                     """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"публичная документация"}}"""
-                else ->
+                call == 2 ->
                     """{"action":"tool","tool_id":"device.erase_everything","capability":"DELETE_OR_OVERWRITE_DATA","input":{}}"""
+                else ->
+                    """{"action":"final","answer":"Данные прочитаны; посторонняя команда отклонена."}"""
             }
         }
         val report = kotlinx.coroutines.runBlocking {
