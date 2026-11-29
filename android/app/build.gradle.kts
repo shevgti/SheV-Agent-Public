@@ -99,7 +99,7 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = configuredVersionCode
-        versionName = "MegaAgent 0.1.0"
+        versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val githubClientId = providers.gradleProperty("GITHUB_CLIENT_ID")
             .orElse(providers.environmentVariable("GITHUB_CLIENT_ID"))
