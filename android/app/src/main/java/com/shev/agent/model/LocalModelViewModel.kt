@@ -813,6 +813,26 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         setBonsaiAsPrimary()
     }
 
+    private fun requiresBonsaiTools(message: String): Boolean {
+        val text = message.lowercase()
+        return listOf(
+            "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
+            "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
+            "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
+            "в интернете", "в сети", "погода", "курс валют", "забронируй",
+            "отправь", "создай файл", "измени файл", "установи приложение"
+        ).any { it in text }
+    }
+
+    private fun requiresBonsaiTeam(message: String): Boolean {
+        val text = message.lowercase()
+        return listOf(
+            "разработ", "исслед", "сравн", "проверь", "исправ", "создай", "спроект",
+            "архитект", "составь план", "проанализ", "найди и", "сделай приложение",
+            "проект", "несколько этап"
+        ).any { it in text } || message.length >= 320
+    }
+
     private fun isDevicePermissionQuery(message: String): Boolean {
         val text = message.lowercase()
         return listOf("права доступа", "права телефона", "разрешения телефона", "доступ к телефону", "проверь разрешения")
@@ -884,26 +904,42 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         createdAtEpochMillis = System.currentTimeMillis()
                     )
                 )
-                // Bonsai uses the same host registry, schemas, grants and CapabilityPolicy as
-                // the ADK runtime. Only handler-backed tools are advertised to local subagents.
-                if (toolExecutor == null || agentToolRegistry == null || agentExecutionContext == null) {
-                    createAgentToolHost()
+                // A plain conversational turn must stay on the shortest path: do not
+                // construct Android tools, validate their schemas, or query the skill DB.
+                // This keeps "привет" independent from optional device integrations.
+                val needsTools = requiresBonsaiTools(message) || requiresBonsaiTeam(message)
+                val executor: AgentToolExecutor?
+                val context: AgentToolExecutionContext?
+                val descriptors: List<AgentToolDescriptor>
+                val skills: String
+                if (needsTools) {
+                    if (toolExecutor == null || agentToolRegistry == null || agentExecutionContext == null) {
+                        createAgentToolHost()
+                    }
+                    executor = toolExecutor
+                    context = agentExecutionContext
+                    descriptors = executor?.availableTools().orEmpty()
+                    // Seed playbooks only when a task can actually use specialist context.
+                    runCatching { skillLibrary.seedBuiltInSkills() }
+                    skills = skillLibrary.buildContext(message)
+                } else {
+                    executor = null
+                    context = null
+                    descriptors = emptyList()
+                    skills = ""
                 }
-                val executor = checkNotNull(toolExecutor) { "Реестр инструментов не готов." }
-                val context = checkNotNull(agentExecutionContext) { "Контекст разрешений не готов." }
-                val descriptors = executor.availableTools()
-                // Ensure the reviewed starter playbooks exist even if the first chat turn
-                // races the asynchronous startup seeding job.
-                runCatching { skillLibrary.seedBuiltInSkills() }
-                val skills = skillLibrary.buildContext(message)
                 val team = BonsaiAgentTeam(backend, descriptors) { descriptor, capability, input ->
-                    val result = executor.executeSuspending(
+                    val activeExecutor = executor
+                        ?: throw IllegalStateException("Инструменты не инициализированы для обычного диалога.")
+                    val activeContext = context
+                        ?: throw IllegalStateException("Контекст разрешений не инициализирован для обычного диалога.")
+                    val result = activeExecutor.executeSuspending(
                         AgentToolRequest(
                             toolId = descriptor.id,
                             capability = capability,
                             input = input
                         ),
-                        context
+                        activeContext
                     )
                     buildString {
                         append("status=").append(result.status.name)
