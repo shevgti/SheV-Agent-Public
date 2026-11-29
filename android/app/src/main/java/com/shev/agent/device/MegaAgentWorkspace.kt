@@ -77,7 +77,7 @@ object MegaAgentWorkspace {
         require(name.isNotBlank() && name.length <= 120 && name !in setOf(".", "..")) {
             "Имя файла должно содержать от 1 до 120 символов."
         }
-        require(name.none { it in charArrayOf('/', '\\\\', '\\u0000') }) {
+        require(name.none { it == '/' || it == 92.toChar() || it == 0.toChar() }) {
             "Имя файла не должно содержать разделители пути."
         }
         val tree = selectedTree(context)
