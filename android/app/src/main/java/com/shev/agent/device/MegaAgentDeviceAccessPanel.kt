@@ -1,11 +1,14 @@
 package com.shev.agent.device
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityManager
@@ -104,6 +107,15 @@ fun MegaAgentDeviceAccessPanel() {
     } else granted(Manifest.permission.READ_EXTERNAL_STORAGE)
     val mic = granted(Manifest.permission.RECORD_AUDIO)
     val notifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
+    val overlay = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)
+    val usageAccess = runCatching {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+    val batteryExempt = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+        .isIgnoringBatteryOptimizations(context.packageName)
+    val writeSettings = Build.VERSION.SDK_INT < 23 || Settings.System.canWrite(context)
+    val installPackages = Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -113,6 +125,11 @@ fun MegaAgentDeviceAccessPanel() {
             StatusLine("Фото и видео / медиа", media)
             StatusLine("Все файлы", allFiles)
             StatusLine("Управление экраном (Accessibility)", accessibility)
+            StatusLine("Поверх других приложений", overlay)
+            StatusLine("Доступ к статистике использования", usageAccess)
+            StatusLine("Работа без ограничений батареи", batteryExempt)
+            StatusLine("Изменение системных настроек", writeSettings)
+            StatusLine("Установка APK по подтверждению", installPackages)
             StatusLine("Рабочая папка", !workspace.isNullOrBlank())
             StatusLine("Уведомления", notifications)
 
@@ -129,6 +146,33 @@ fun MegaAgentDeviceAccessPanel() {
                 runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (accessibility) "Настроить специальные возможности" else "Включить управление телефоном")
+            }
+            Button(onClick = {
+                openSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+            }, enabled = Build.VERSION.SDK_INT >= 23 && !overlay, modifier = Modifier.fillMaxWidth()) {
+                Text(if (overlay) "Поверх других приложений разрешено" else "Разрешить отображение поверх окон")
+            }
+            Button(onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (usageAccess) "Настроить доступ к статистике" else "Разрешить доступ к статистике приложений")
+            }
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }, enabled = Build.VERSION.SDK_INT >= 23 && !batteryExempt, modifier = Modifier.fillMaxWidth()) {
+                Text(if (batteryExempt) "Исключение из оптимизации батареи включено" else "Разрешить работу без ограничений батареи")
+            }
+            Button(onClick = {
+                openSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+            }, enabled = Build.VERSION.SDK_INT >= 23 && !writeSettings, modifier = Modifier.fillMaxWidth()) {
+                Text(if (writeSettings) "Изменение системных настроек разрешено" else "Разрешить изменение системных настроек")
+            }
+            Button(onClick = {
+                openSettings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+            }, enabled = Build.VERSION.SDK_INT >= 26 && !installPackages, modifier = Modifier.fillMaxWidth()) {
+                Text(if (installPackages) "Установка APK разрешена" else "Разрешить установку APK (по твоему подтверждению)")
             }
             Button(onClick = { treePicker.launch(workspace?.let(Uri::parse)) }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (workspace.isNullOrBlank()) "Выбрать папку для файлов" else "Изменить рабочую папку")
