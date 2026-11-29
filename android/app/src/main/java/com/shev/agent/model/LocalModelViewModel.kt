@@ -2314,7 +2314,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 when (action) {
                     "inspect" -> {
                         val visible = service.snapshot(160)
-                        AgentToolResult(true, if (visible.isEmpty()) "На текущем экране не найден видимый текст." else visible.joinToString("\\n").take(12_000))
+                        AgentToolResult(true, if (visible.isEmpty()) "На текущем экране не найден видимый текст." else visible.joinToString("\n").take(12_000))
                     }
                     "tap_text" -> when {
                         text.isBlank() -> AgentToolResult(false, "Укажи подпись видимого элемента.", "TEXT_REQUIRED")
