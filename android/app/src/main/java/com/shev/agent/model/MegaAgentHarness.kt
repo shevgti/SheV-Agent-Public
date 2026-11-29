@@ -134,7 +134,7 @@ internal class MegaAgentHarness(
 
             when (decision) {
                 is Decision.Final -> {
-                    if (observations.isEmpty()) {
+                    if (observations.isEmpty() && !requiresToolEvidence(boundedRequest)) {
                         return Report(decision.answer, Phase.COMPLETED, modelCalls, toolCalls, emptyList())
                     }
                     return finalizeFromEvidence(
@@ -250,7 +250,9 @@ internal class MegaAgentHarness(
             if (blockedReason != null) append("\nОграничение цикла: ").append(blockedReason)
         }
         val answer = if (modelCalls < limits.maxModelCalls) {
-            model.generate(prompt.take(6_500), 220).trim().also { modelCalls++ }
+            val raw = model.generate(prompt.take(6_500), 220).trim()
+            modelCalls++
+            (parseDecision(raw) as? Decision.Final)?.answer ?: raw
         } else ""
         val safeFallback = buildString {
             append("Не могу подтвердить полное выполнение задачи.")
