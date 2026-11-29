@@ -344,7 +344,7 @@ internal class MegaAgentHarness(
     private fun buildCatalog(): String = tools.joinToString("\n") { descriptor ->
         val capabilities = descriptor.capabilities.joinToString(",") { it.name }
         "${descriptor.id} | ${descriptor.title} | capability=$capabilities | schema=${descriptor.inputSchema?.describe() ?: "нет схемы"} | ${descriptor.description}"
-    }.take(1_700).ifBlank { "Инструменты недоступны." }
+    }.take(2_600).ifBlank { "Инструменты недоступны." }
 
     private fun initialPrompt(
         request: String,
@@ -438,7 +438,10 @@ internal class MegaAgentHarness(
             "галере", "фото", "браузер", "сайт", "страниц", "прочитай файл", "покажи пап",
             "список файлов", "в интернете", "в сети", "погода", "курс валют", "забронируй",
             "отправь", "создай файл", "измени файл", "исправь", "разработ", "собери", "запусти тест",
-            "протестируй", "обнови приложение", "установи приложение", "посмотри на экране"
+            "протестируй", "обнови приложение", "установи приложение", "посмотри на экране",
+            "нажми", "кликни", "введи текст", "напечатай", "назад", "домой",
+            "что умеешь", "какие у тебя возможности", "какие инструменты", "ты текстовый агент",
+            "управляй телефоном", "управлять телефоном", "есть ли доступ"
         ).any { it in text }
     }
 }

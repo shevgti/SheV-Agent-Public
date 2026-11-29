@@ -886,9 +886,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 // Bonsai uses the same host registry, schemas, grants and CapabilityPolicy as
                 // the ADK runtime. Only handler-backed tools are advertised to local subagents.
-                if (toolExecutor == null || agentToolRegistry == null || agentExecutionContext == null) {
-                    createAgentToolHost()
-                }
+                // Rebuild the host snapshot on each turn so newly enabled Android
+                // Accessibility consent is reflected immediately in the available tool catalog.
+                createAgentToolHost()
                 val executor = checkNotNull(toolExecutor) { "Реестр инструментов не готов." }
                 val context = checkNotNull(agentExecutionContext) { "Контекст разрешений не готов." }
                 val descriptors = executor.availableTools()
@@ -2201,6 +2201,23 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 )
             )
+            if (com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
+                register(
+                    AgentToolDescriptor(
+                        id = "device_ui_action",
+                        title = "Управление видимым интерфейсом",
+                        description = "После включения пользователем службы специальных возможностей может читать видимый текст, нажимать видимые элементы по подписи, вводить текст в активное обычное поле и выполнять Назад/Домой/Недавние. Не выполняет платежи, отправку, публикацию, удаление, подтверждения и ввод паролей.",
+                        capabilities = setOf(AgentCapability.CONTROL_VISIBLE_UI),
+                        inputSchema = ToolInputSchema(
+                            listOf(
+                                ToolInputField("action", ToolInputType.STRING, required = true, maxLength = 24,
+                                    allowedValues = setOf("inspect", "tap_text", "type_text", "back", "home", "recents")),
+                                ToolInputField("text", ToolInputType.STRING, required = false, maxLength = 2_000)
+                            )
+                        )
+                    )
+                )
+            }
         }
         val planValidator = AgentPlanValidator(registry)
         val allowedPlanToolIds = registry.list().mapTo(linkedSetOf()) { it.id } - setOf(
@@ -2283,6 +2300,49 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         val currentTimeHandler = AgentTool { _ ->
             AgentToolResult(true, LocalTimeTool().readCurrentTime())
         }
+        val visibleUiHandler = AgentTool { input ->
+            val service = com.shev.agent.device.MegaAgentAccessibilityService
+            if (!service.isEnabled()) {
+                AgentToolResult(false, "Служба специальных возможностей MegaAgent выключена. Включи её в настройках Android.", "ACCESSIBILITY_DISABLED")
+            } else {
+                val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                val action = payload?.get("action")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                val text = payload?.get("text")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                val sensitiveLabel = Regex(
+                    "(?i)(оплат|плат[её]ж|удал|отправ|публи|куп|заказ|подпис|сброс|разрешить|доступ|включить|подтверд|продолж|соглас|принят|delete|send|publish|pay|buy|purchase|confirm|continue|accept|agree|subscribe|reset|allow|grant|^да$|^ок$|^ok$|^yes$)"
+                )
+                when (action) {
+                    "inspect" -> {
+                        val visible = service.snapshot(160)
+                        AgentToolResult(true, if (visible.isEmpty()) "На текущем экране не найден видимый текст." else visible.joinToString("\n").take(12_000))
+                    }
+                    "tap_text" -> when {
+                        text.isBlank() -> AgentToolResult(false, "Укажи подпись видимого элемента.", "TEXT_REQUIRED")
+                        sensitiveLabel.containsMatchIn(text) -> AgentToolResult(false, "Это действие требует отдельного подтверждения и не выполняется автоматическим нажатием.", "SENSITIVE_ACTION_BLOCKED")
+                        service.clickVisibleText(text) -> AgentToolResult(true, "Нажатие по видимому элементу «${text.take(100)}» отправлено Android.")
+                        else -> AgentToolResult(false, "Элемент «${text.take(100)}» не найден или не поддерживает нажатие.", "VISIBLE_ELEMENT_NOT_FOUND")
+                    }
+                    "type_text" -> when {
+                        text.isBlank() -> AgentToolResult(false, "Нет текста для ввода.", "TEXT_REQUIRED")
+                        service.typeIntoFocusedField(text) -> AgentToolResult(true, "Текст передан в активное обычное поле ввода.")
+                        else -> AgentToolResult(false, "Не найдено активное обычное поле ввода. Поля паролей заблокированы.", "INPUT_FIELD_UNAVAILABLE")
+                    }
+                    "back" -> {
+                        val ok = service.back()
+                        AgentToolResult(ok, "Команда Назад отправлена Android.", if (ok) null else "GLOBAL_ACTION_FAILED")
+                    }
+                    "home" -> {
+                        val ok = service.home()
+                        AgentToolResult(ok, "Команда Домой отправлена Android.", if (ok) null else "GLOBAL_ACTION_FAILED")
+                    }
+                    "recents" -> {
+                        val ok = service.recents()
+                        AgentToolResult(ok, "Команда Недавние отправлена Android.", if (ok) null else "GLOBAL_ACTION_FAILED")
+                    }
+                    else -> AgentToolResult(false, "Неизвестная команда интерфейса.", "UNKNOWN_UI_ACTION")
+                }
+            }
+        }
         val executor = AgentToolExecutor(
             registry,
             mapOf(
@@ -2290,6 +2350,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     AgentToolResult(true, registry.list().joinToString("\n") { tool -> "${tool.id} | ${tool.title} | ${tool.capabilities.joinToString { it.name }} | ${tool.description} | input: ${tool.inputSchema?.describe() ?: "schema unavailable"}" })
                 },
                 SheVAgentAdkTools.CURRENT_TIME_TOOL_ID to currentTimeHandler,
+                "device_ui_action" to visibleUiHandler,
                 SheVAgentAdkTools.LIST_WORKSPACE_FILES_ID to AgentTool { input ->
                     val query = runCatching { JsonParser.parseString(input).asJsonObject.get("query")?.asString.orEmpty() }.getOrDefault("")
                     try {
@@ -2368,8 +2429,13 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentCapability.READ_LOCAL_DATA,
                 AgentCapability.CREATE_DRAFT,
                 AgentCapability.READ_REMOTE_DATA
-            ),
-            explicitlyApprovedCapabilities = setOf(AgentCapability.READ_REMOTE_DATA)
+            ) + if (com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
+                setOf(AgentCapability.CONTROL_VISIBLE_UI)
+            } else emptySet(),
+            explicitlyApprovedCapabilities = setOf(AgentCapability.READ_REMOTE_DATA) +
+                if (com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
+                    setOf(AgentCapability.CONTROL_VISIBLE_UI)
+                } else emptySet()
         )
         val tools = SheVAgentAdkTools(
             executor,

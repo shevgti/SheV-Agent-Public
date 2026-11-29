@@ -529,14 +529,13 @@ fun LocalModelPanel(
                 )
             }
         } else {
-            SelectionContainer {
             LazyColumn(
                 state = chatListState,
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
             ) {
-                itemsIndexed(state.messages, key = { index, _ -> index }) { _, line ->
+                itemsIndexed(state.messages, key = { index, line -> "message-$index-${line.hashCode()}" }) { _, line ->
                     val fromUser = line.startsWith("Вы:")
                     val message = line.substringAfter(":").trim()
                     Row(
@@ -548,7 +547,9 @@ fun LocalModelPanel(
                             color = if (fromUser) Color(0xFF3158C8) else MaterialTheme.colorScheme.surface,
                             contentColor = if (fromUser) Color.White else MaterialTheme.colorScheme.onSurface
                         ) {
-                            Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                            SelectionContainer {
+                                Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                            }
                         }
                     }
                 }
@@ -560,12 +561,13 @@ fun LocalModelPanel(
                                 color = MaterialTheme.colorScheme.surface,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
-                                Text(streaming.substringAfter(":").trim(), modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                SelectionContainer {
+                                    Text(streaming.substringAfter(":").trim(), modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                }
                             }
                         }
                     }
                 }
-            }
             }
         }
 

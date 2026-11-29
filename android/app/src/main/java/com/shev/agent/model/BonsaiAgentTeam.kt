@@ -3,6 +3,8 @@ package com.shev.agent.model
 import com.shev.agent.AgentCapability
 import com.shev.agent.tools.AgentToolDescriptor
 import com.shev.agent.tools.AgentToolExecutionResult
+import com.shev.agent.tools.AgentToolExecutionStatus
+import com.google.gson.JsonObject
 import com.shev.agent.tools.AgentToolRequest
 
 /**
@@ -10,8 +12,8 @@ import com.shev.agent.tools.AgentToolRequest
  *
  * One bounded controller is the default. Specialist swarms are intentionally not
  * used as a substitute for reliable tool execution; they can be added later behind
- * measured evaluation gates. Mutating capabilities stay in the separately approved,
- * durable task workflow and are never exposed to this conversational loop.
+ * measured evaluation gates. Visible UI navigation is available only through the user's
+ * enabled Accessibility service; high-impact actions remain outside this conversational loop.
  */
 internal class BonsaiAgentTeam(
     private val backend: BonsaiNativeBackend,
@@ -26,7 +28,8 @@ internal class BonsaiAgentTeam(
         AgentCapability.ANALYZE_DATA,
         AgentCapability.READ_LOCAL_DATA,
         AgentCapability.READ_REMOTE_DATA,
-        AgentCapability.CREATE_DRAFT
+        AgentCapability.CREATE_DRAFT,
+        AgentCapability.CONTROL_VISIBLE_UI
     )
 
     suspend fun answer(
@@ -35,6 +38,37 @@ internal class BonsaiAgentTeam(
         verifiedSkillContext: String = ""
     ): String {
         require(currentMessage.isNotBlank()) { "Пустой запрос MegaAgent." }
+
+        if (isCapabilityQuestion(currentMessage)) {
+            return describeCapabilities()
+        }
+
+        // Deterministic host routing for simple foreground-UI commands avoids relying
+        // on a small quantized model to emit a perfectly formatted tool-call JSON object.
+        val directUiCommand = parseDirectUiCommand(currentMessage)
+        if (directUiCommand != null) {
+            val descriptor = toolDescriptors.firstOrNull { it.id == "device_ui_action" }
+                ?: return "Управление экраном пока недоступно: включи службу специальных возможностей MegaAgent в настройках Android."
+            val input = JsonObject().apply {
+                addProperty("action", directUiCommand.first)
+                directUiCommand.second?.let { addProperty("text", it) }
+            }.toString()
+            val execution = invokeTool(
+                AgentToolRequest(
+                    toolId = descriptor.id,
+                    capability = AgentCapability.CONTROL_VISIBLE_UI,
+                    input = input
+                )
+            )
+            return if (execution.status == AgentToolExecutionStatus.COMPLETED &&
+                execution.result?.success == true
+            ) {
+                execution.result.output
+            } else {
+                execution.result?.output?.takeIf { it.isNotBlank() }
+                    ?: "Не удалось выполнить команду интерфейса: ${execution.status}."
+            }
+        }
 
         // Ordinary conversation bypasses the tool protocol, but gets a useful
         // response budget instead of the former 128-token truncation.
@@ -81,6 +115,59 @@ internal class BonsaiAgentTeam(
         ).answer.trim()
     }
 
+    private fun isCapabilityQuestion(request: String): Boolean {
+        val text = request.lowercase()
+        return listOf(
+            "что умеешь", "что ты умеешь", "какие у тебя возможности",
+            "какие инструменты", "ты текстовый агент", "есть ли доступ",
+            "можешь управлять телефоном"
+        ).any { it in text }
+    }
+
+    private fun describeCapabilities(): String {
+        val available = toolDescriptors.filter { descriptor ->
+            descriptor.capabilities.isNotEmpty() &&
+                descriptor.capabilities.all { it in conversationalCapabilities }
+        }
+        return buildString {
+            appendLine("Я не только текстовый чат: MegaAgent может вызывать реальные инструменты приложения.")
+            if (available.isEmpty()) {
+                appendLine("Сейчас доступных инструментов нет.")
+            } else {
+                appendLine("Сейчас доступны:")
+                available.forEach { appendLine("• ${it.title}: ${it.description}") }
+            }
+            if (available.none { it.id == "device_ui_action" }) {
+                appendLine("Управление экраном телефона появится после включения службы специальных возможностей MegaAgent в Android.")
+            }
+            append("Платежи, отправка сообщений, публикации, удаление и изменение настроек безопасности не выполняются автоматически.")
+        }.trim()
+    }
+
+    private fun parseDirectUiCommand(request: String): Pair<String, String?>? {
+        val text = request.trim()
+        val normalized = text.lowercase()
+        if (normalized in setOf("назад", "нажми назад", "вернись назад")) return "back" to null
+        if (normalized in setOf("домой", "на главный экран", "нажми домой")) return "home" to null
+        if (normalized in setOf("недавние", "последние приложения", "открой недавние")) return "recents" to null
+        if (listOf("посмотри на экран", "что сейчас на экране", "прочитай экран").any { it in normalized }) {
+            return "inspect" to null
+        }
+        val tap = Regex("(?i)^(?:нажми|кликни|выбери)\\s+(.+)$").find(text)
+        if (tap != null) {
+            val target = tap.groupValues[1].trim()
+                .removePrefix("на кнопку ").removePrefix("кнопку ")
+                .trim().trim('"', '«', '»', ' ')
+            if (target.isNotBlank()) return "tap_text" to target
+        }
+        val type = Regex("(?i)^(?:введи|напечатай|набери)\\s+(.+)$").find(text)
+        if (type != null) {
+            val value = type.groupValues[1].trim().trim('"', '«', '»', ' ')
+            if (value.isNotBlank()) return "type_text" to value
+        }
+        return null
+    }
+
     private fun requiresHarness(request: String): Boolean {
         val text = request.lowercase()
         val actionIntent = listOf(
@@ -89,7 +176,10 @@ internal class BonsaiAgentTeam(
             "список файлов", "в интернете", "в сети", "погода", "курс валют", "забронируй",
             "отправь", "создай файл", "измени файл", "исправь", "разработ", "собери",
             "запусти тест", "протестируй", "обнови приложение", "установи приложение",
-            "посмотри на экране", "сделай задачу", "выполни задачу"
+            "посмотри на экране", "сделай задачу", "выполни задачу",
+            "нажми", "кликни", "введи текст", "напечатай", "назад", "домой",
+            "что умеешь", "какие у тебя возможности", "какие инструменты", "ты текстовый агент",
+            "управляй телефоном", "управлять телефоном", "есть ли доступ"
         ).any { it in text }
         val multiStepIntent = listOf(
             "исслед", "сравн", "спроект", "архитект", "составь план", "проанализ",

@@ -3,6 +3,8 @@ package com.shev.agent.device
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
 import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -46,9 +48,13 @@ class MegaAgentAccessibilityService : AccessibilityService() {
 
     fun visibleUiSnapshot(maxNodes: Int = 120): List<String> {
         val root = rootInActiveWindow ?: return emptyList()
-        val output = ArrayList<String>()
-        collectVisibleText(root, output, maxNodes.coerceIn(1, 300))
-        return output
+        return try {
+            val output = ArrayList<String>()
+            collectVisibleText(root, output, maxNodes.coerceIn(1, 300))
+            output
+        } finally {
+            root.recycle()
+        }
     }
 
     fun tap(x: Float, y: Float): Boolean {
@@ -61,6 +67,64 @@ class MegaAgentAccessibilityService : AccessibilityService() {
     }
 
     fun global(action: Int): Boolean = performGlobalAction(action)
+
+    /** Clicks a visible, non-sensitive UI element by its displayed text or content description. */
+    fun clickVisibleText(target: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return try {
+            clickMatchingNode(root, target.trim())
+        } finally {
+            root.recycle()
+        }
+    }
+
+    /** Types only into the currently focused, non-password editable field. */
+    fun typeIntoFocusedField(value: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return try {
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+            try {
+                if (!focused.isEditable || focused.isPassword) {
+                    false
+                } else {
+                    focused.performAction(
+                        AccessibilityNodeInfo.ACTION_SET_TEXT,
+                        Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                        }
+                    )
+                }
+            } finally {
+                focused.recycle()
+            }
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun clickMatchingNode(node: AccessibilityNodeInfo, target: String): Boolean {
+        if (target.isBlank()) return false
+        val visibleText = sequenceOf(node.text, node.contentDescription)
+            .mapNotNull { it?.toString()?.trim() }
+            .any { it.equals(target, ignoreCase = true) || it.contains(target, ignoreCase = true) }
+        if (visibleText) {
+            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (!bounds.isEmpty && bounds.width() > 0 && bounds.height() > 0) {
+                return tap(bounds.exactCenterX(), bounds.exactCenterY())
+            }
+        }
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            try {
+                if (clickMatchingNode(child, target)) return true
+            } finally {
+                child.recycle()
+            }
+        }
+        return false
+    }
 
     private fun collectVisibleText(
         node: AccessibilityNodeInfo,
