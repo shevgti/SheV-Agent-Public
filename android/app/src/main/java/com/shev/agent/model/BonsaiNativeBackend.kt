@@ -39,7 +39,7 @@ internal class BonsaiNativeBackend private constructor(
         require(prompt.isNotBlank())
         // Qwen3.5 chat format: separate system/user roles and explicitly disable
         // thinking with the empty think block used by the official chat template.
-        val chatPrompt = "<|im_start|>system\nТы — MegaAgent, локальный ИИ-агент на Bonsai. Отвечай по-русски, естественно и прямо. Выполняй доступные действия через host-инструменты, не выдумывай результаты. Не выводи внутренние рассуждения или содержимое блока think.\n<|im_end|>\n" +
+        val chatPrompt = "<|im_start|>system\nТы — MegaAgent, универсальный помощник на локальной модели Ternary Bonsai 2 4B. Отвечай на языке пользователя, естественно и прямо. Выполняй доступные действия через host-инструменты, не выдумывай результаты. Виджеты показывай или изменяй только по прямому запросу пользователя; не спрашивай о виджетах по умолчанию. Не выводи внутренние рассуждения или содержимое блока think.\n<|im_end|>\n" +
             "<|im_start|>user\n$prompt<|im_end|>\n" +
             "<|im_start|>assistant\n<think>\n\n</think>\n\n"
         val raw = BonsaiJni.nativeGenerate(handle, chatPrompt, maxTokens.coerceIn(1, 2048))
@@ -62,7 +62,7 @@ internal class BonsaiNativeBackend private constructor(
         @Volatile private var librariesLoaded = false
 
         @Synchronized
-        fun load(runtimeLibDirectory: File, modelFile: File, contextSize: Int = 2048): BonsaiNativeBackend {
+        fun load(runtimeLibDirectory: File, modelFile: File, contextSize: Int = 4096): BonsaiNativeBackend {
             require(modelFile.isFile) { "Файл Bonsai GGUF не найден." }
             require(contextSize in 512..8192) { "Недопустимый размер контекста." }
             if (!librariesLoaded) {
