@@ -828,7 +828,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private fun requiresBonsaiTools(message: String): Boolean {
         val text = message.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "sandbox", "песочница", "shell",
             "самодиагностика", "самовосстановление", "самоулучшение", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
             "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
             "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
@@ -2147,6 +2147,21 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = "agent.sandbox",
+                    title = "Изолированная песочница файлов",
+                    description = "Выполняет только pwd/list/read_file/write_file внутри приватной папки приложения; запись создаёт новый файл и проверяет чтение обратно; произвольный shell-код запрещён",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16, allowedValues = setOf("pwd", "list", "read_file", "write_file")),
+                            ToolInputField("path", ToolInputType.STRING, required = false, maxLength = 240),
+                            ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 512 * 1024)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = "agent.self_heal",
                     title = "Самодиагностика и восстановление",
                     description = "Проверяет активный Bonsai runtime и при ошибке пробует безопасно перезагрузить локальную модель без изменения файлов пользователя",
@@ -2430,6 +2445,20 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         AgentToolResult(false, "Локальная модель Bonsai сейчас не загружена в память.", "MODEL_NOT_LOADED")
                     } else {
                         AgentToolResult(true, activeModel.modelInfo())
+                    }
+                },
+                "agent.sandbox" to AgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val command = payload?.get("command")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val path = payload?.get("path")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val content = payload?.get("content")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    try {
+                        val sandbox = com.shev.agent.device.MegaAgentSandbox(
+                            java.io.File(getApplication<Application>().filesDir, "megaagent-sandbox")
+                        )
+                        AgentToolResult(true, sandbox.execute(command, path, content))
+                    } catch (failure: Exception) {
+                        AgentToolResult(false, failure.message ?: "Операция песочницы не выполнена.", "SANDBOX_OPERATION_FAILED")
                     }
                 },
                 "agent.self_heal" to AgentTool { _ ->
