@@ -841,7 +841,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private fun requiresBonsaiTools(message: String): Boolean {
         val text = message.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
             "самодиагностика", "самовосстановление", "самоулучшение", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
             "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
             "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
