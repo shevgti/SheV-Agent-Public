@@ -275,7 +275,7 @@ read
                         "Фактические результаты:" in prompt ->
                             """{"action":"final","answer":"Результат получен."}"""
                         else ->
-                            """{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"search_web","arguments":"{\\"query\\":\\"официальная документация\\"}"}}]}"""
+                            """{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"search_web","arguments":{"query":"официальная документация"}}}]}"""
                     }
                 },
                 tools = listOf(searchTool),
