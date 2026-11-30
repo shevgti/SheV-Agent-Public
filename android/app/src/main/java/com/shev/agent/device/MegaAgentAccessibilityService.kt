@@ -53,6 +53,8 @@ class MegaAgentAccessibilityService : AccessibilityService() {
 
     fun tap(x: Float, y: Float): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        val metrics = resources.displayMetrics
+        if (x < 0f || y < 0f || x >= metrics.widthPixels || y >= metrics.heightPixels) return false
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
@@ -63,6 +65,10 @@ class MegaAgentAccessibilityService : AccessibilityService() {
     fun swipe(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 350L): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
         if (durationMs !in 80L..2_000L) return false
+        val metrics = resources.displayMetrics
+        if (listOf(startX, startY, endX, endY).any { it < 0f } ||
+            startX >= metrics.widthPixels || endX >= metrics.widthPixels ||
+            startY >= metrics.heightPixels || endY >= metrics.heightPixels) return false
         val path = Path().apply {
             moveTo(startX, startY)
             lineTo(endX, endY)
@@ -76,14 +82,15 @@ class MegaAgentAccessibilityService : AccessibilityService() {
     fun typeText(text: String): Boolean {
         if (text.length > 2_000) return false
         val root = rootInActiveWindow ?: return false
-        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        var focused: AccessibilityNodeInfo? = null
         return try {
+            focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
             if (!focused.isVisibleToUser || !focused.isEnabled || !focused.isFocusable) return false
             focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             })
         } finally {
-            focused.recycle()
+            focused?.recycle()
             root.recycle()
         }
     }
