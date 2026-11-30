@@ -4,12 +4,32 @@ import java.io.Closeable
 import java.io.File
 
 /** Owns one loaded native Bonsai model. Calls are serialized across all specialist roles. */
-internal class BonsaiNativeBackend private constructor(private var handle: Long) : Closeable, BonsaiHarnessModel {
+internal class BonsaiNativeBackend private constructor(
+    private var handle: Long,
+    private val modelFile: File,
+    private val contextSize: Int,
+    private val threads: Int
+) : Closeable, BonsaiHarnessModel {
     val accelerationStatus: String
         @Synchronized get() {
             check(handle != 0L) { "Bonsai backend is closed." }
             return BonsaiJni.nativeRuntimeInfo(handle)
         }
+
+    fun modelInfo(): String {
+        check(handle != 0L) { "Bonsai backend is closed." }
+        return buildString {
+            appendLine("Модель: Ternary Bonsai 2 4B (GGUF Q2_0).")
+            appendLine("Репозиторий: ${BonsaiInstallManager.MODEL_REPOSITORY}.")
+            appendLine("Revision: ${BonsaiInstallManager.MODEL_REVISION}.")
+            appendLine("Файл: ${modelFile.name}; размер: ${modelFile.length()} байт.")
+            appendLine("Контекст runtime: ${contextSize} токенов.")
+            appendLine("Потоки CPU: ${threads}.")
+            appendLine("Sampler: temperature=1.0, top_p=0.95, top_k=20, min_p=0.05, repetition_penalty=1.0.")
+            appendLine("Максимум генерации за один вызов: ${(contextSize / 2).coerceAtMost(2048)} токенов (ограничен размером контекста).")
+            appendLine("Ускорение: ${accelerationStatus}.")
+        }.trim()
+    }
 
     fun generate(prompt: String): String = generate(prompt, 256)
 
@@ -56,7 +76,7 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
             val nativeHandle = BonsaiJni.nativeLoad(modelFile.absolutePath, runtimeLibDirectory.absolutePath, contextSize, threads)
             check(nativeHandle != 0L) { "llama.cpp не смог загрузить Bonsai GGUF." }
-            return BonsaiNativeBackend(nativeHandle)
+            return BonsaiNativeBackend(nativeHandle, modelFile, contextSize, threads)
         }
     }
 }
