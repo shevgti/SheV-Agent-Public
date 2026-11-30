@@ -2147,6 +2147,17 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = "agent.memory_search",
+                    title = "Поиск по памяти",
+                    description = "Ищет совпадения в последних завершённых сообщениях локальной зашифрованной истории; возвращает только расшифрованные совпадения по запросу пользователя",
+                    capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 200))
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = "agent.sandbox",
                     title = "Изолированная песочница файлов",
                     description = "Выполняет только pwd/list/read_file/write_file внутри приватной папки приложения; запись создаёт новый файл и проверяет чтение обратно; произвольный shell-код запрещён",
@@ -2445,6 +2456,31 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         AgentToolResult(false, "Локальная модель Bonsai сейчас не загружена в память.", "MODEL_NOT_LOADED")
                     } else {
                         AgentToolResult(true, activeModel.modelInfo())
+                    }
+                },
+                "agent.memory_search" to AgentTool { input ->
+                    val query = runCatching { JsonParser.parseString(input).asJsonObject.get("query")?.asString.orEmpty() }
+                        .getOrDefault("")
+                        .trim()
+                    if (query.isBlank()) {
+                        AgentToolResult(false, "Укажи, что именно искать в локальной памяти.", "QUERY_REQUIRED")
+                    } else {
+                        val matches = dao.getRecentCompletedConversationMessages(120)
+                            .asReversed()
+                            .mapNotNull { message ->
+                                val plaintext = runCatching { LocalMessageCipher.decrypt(message.content) }.getOrNull()
+                                    ?: return@mapNotNull null
+                                if (plaintext.contains(query, ignoreCase = true)) {
+                                    val role = if (message.role == ConversationContextBuilder.ROLE_USER) "Пользователь" else "MegaAgent"
+                                    "$role · ${java.time.Instant.ofEpochMilli(message.createdAtEpochMillis)}\\n${plaintext.take(900)}"
+                                } else null
+                            }
+                            .takeLast(8)
+                        AgentToolResult(
+                            true,
+                            if (matches.isEmpty()) "В последних 120 завершённых сообщениях совпадений по запросу «$query» не найдено."
+                            else "Найдено совпадений: ${matches.size}.\\n" + matches.joinToString("\\n\\n")
+                        )
                     }
                 },
                 "agent.sandbox" to AgentTool { input ->
