@@ -2543,7 +2543,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             AgentToolResult(
                                 true,
                                 if (matches.isEmpty()) "Инструменты по запросу «$query» не найдены."
-                                else matches.joinToString("\\n") { "${it.id} | ${it.title} | capabilities=${it.capabilities.joinToString { cap -> cap.name }} | schema=${it.inputSchema?.describe()}" }
+                                else matches.joinToString("\n") { "${it.id} | ${it.title} | capabilities=${it.capabilities.joinToString { cap -> cap.name }} | schema=${it.inputSchema?.describe()}" }
                             )
                         }
                         "load_tool" -> {
