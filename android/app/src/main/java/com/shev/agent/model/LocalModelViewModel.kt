@@ -756,19 +756,32 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         check(!memoryInfo.lowMemory && memoryInfo.availMem >= minimumFreeMemory) {
             "Для запуска Bonsai нужно около 5 ГБ свободной оперативной памяти. Сейчас доступно ${memoryInfo.availMem / (1024L * 1024L * 1024L)} ГБ."
         }
-        val backend = BonsaiNativeBackend.load(
-            bonsaiInstaller.installedRuntimeLibDirectory(),
-            bonsaiInstaller.installedModelFile(),
-            contextSize = 4096
-        )
-        try {
-            val smoke = backend.generate("Ответь одним словом: готов", 16)
-            check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации." }
-        } catch (failure: Exception) {
-            backend.close()
-            throw failure
+        fun loadAndSmokeTest(contextSize: Int): BonsaiNativeBackend {
+            val backend = BonsaiNativeBackend.load(
+                bonsaiInstaller.installedRuntimeLibDirectory(),
+                bonsaiInstaller.installedModelFile(),
+                contextSize = contextSize
+            )
+            try {
+                val smoke = backend.generate("Ответь одним словом: готов", 16)
+                check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации при контексте $contextSize." }
+                return backend
+            } catch (failure: Exception) {
+                backend.close()
+                throw failure
+            }
         }
-        return backend
+
+        return try {
+            loadAndSmokeTest(4096)
+        } catch (expandedFailure: Exception) {
+            try {
+                loadAndSmokeTest(2048)
+            } catch (fallbackFailure: Exception) {
+                fallbackFailure.addSuppressed(expandedFailure)
+                throw fallbackFailure
+            }
+        }
     }
 
     fun launchBonsai() {
