@@ -109,7 +109,7 @@ internal class MegaAgentHarness(
                 toolCalls,
                 limits.maxToolSteps
             ))
-            lastModelText = model.generate(nextPrompt.take(10_000), limits.maxTokensPerCall).trim()
+            lastModelText = model.generate(boundPrompt(nextPrompt), effectivePerCallTokenBudget).trim()
             modelCalls++
 
             val decision = parseDecision(lastModelText)
@@ -287,7 +287,7 @@ internal class MegaAgentHarness(
         var callsUsed = modelCalls
         val hardBlocked = blockedReason != null
         val answer = if (!hardBlocked && callsUsed < limits.maxModelCalls) {
-            val raw = model.generate(prompt.take(8_000), 512).trim()
+            val raw = model.generate(boundPrompt(prompt), minOf(512, effectivePerCallTokenBudget)).trim()
             callsUsed++
             when (val parsed = parseDecision(raw)) {
                 is Decision.Final -> parsed.answer
@@ -328,6 +328,24 @@ internal class MegaAgentHarness(
             observations = observations.map { it.render() },
             blockedReason = blockedReason
         )
+    }
+
+    private val effectivePerCallTokenBudget: Int
+        get() = minOf(limits.maxTokensPerCall, (model.contextSize / 4).coerceAtLeast(64))
+
+    /**
+     * Keep the beginning (system rules/catalog) and end (latest task/evidence) when
+     * the prompt exceeds the active model's safe character budget.
+     */
+    private fun boundPrompt(prompt: String): String {
+        val maxChars = ((model.contextSize - effectivePerCallTokenBudget - 1) * 2)
+            .coerceIn(2_000, 10_000)
+        if (prompt.length <= maxChars) return prompt
+        val headChars = (maxChars * 2) / 3
+        val tailChars = maxChars - headChars
+        return prompt.take(headChars) +
+            "\\n[...середина контекста сокращена для окна модели...]\\n" +
+            prompt.takeLast(tailChars)
     }
 
     private val coreToolIds = setOf(
