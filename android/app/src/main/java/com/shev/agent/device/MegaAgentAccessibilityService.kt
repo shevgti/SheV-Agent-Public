@@ -60,6 +60,34 @@ class MegaAgentAccessibilityService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
+    fun swipe(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 350L): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        if (durationMs !in 80L..2_000L) return false
+        val path = Path().apply {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun typeText(text: String): Boolean {
+        if (text.length > 2_000) return false
+        val root = rootInActiveWindow ?: return false
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        return try {
+            if (!focused.isVisibleToUser || !focused.isEnabled || !focused.isFocusable) return false
+            focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            })
+        } finally {
+            focused.recycle()
+            root.recycle()
+        }
+    }
+
     fun global(action: Int): Boolean = performGlobalAction(action)
 
     fun clickVisibleText(query: String): Boolean {
@@ -117,6 +145,9 @@ class MegaAgentAccessibilityService : AccessibilityService() {
         fun isEnabled(): Boolean = active.get() != null
         fun snapshot(maxNodes: Int = 120): List<String> = active.get()?.visibleUiSnapshot(maxNodes).orEmpty()
         fun tap(x: Float, y: Float): Boolean = active.get()?.tap(x, y) ?: false
+        fun swipe(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 350L): Boolean =
+            active.get()?.swipe(startX, startY, endX, endY, durationMs) ?: false
+        fun typeText(text: String): Boolean = active.get()?.typeText(text) ?: false
         fun back(): Boolean = active.get()?.global(AccessibilityService.GLOBAL_ACTION_BACK) ?: false
         fun home(): Boolean = active.get()?.global(AccessibilityService.GLOBAL_ACTION_HOME) ?: false
         fun recents(): Boolean = active.get()?.global(AccessibilityService.GLOBAL_ACTION_RECENTS) ?: false
