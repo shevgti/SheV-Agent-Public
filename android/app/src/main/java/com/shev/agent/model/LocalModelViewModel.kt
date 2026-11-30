@@ -828,7 +828,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private fun requiresBonsaiTools(message: String): Boolean {
         val text = message.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "sandbox", "песочница", "shell",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
             "самодиагностика", "самовосстановление", "самоулучшение", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
             "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
             "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
@@ -2472,14 +2472,14 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                     ?: return@mapNotNull null
                                 if (plaintext.contains(query, ignoreCase = true)) {
                                     val role = if (message.role == ConversationContextBuilder.ROLE_USER) "Пользователь" else "MegaAgent"
-                                    "$role · ${java.time.Instant.ofEpochMilli(message.createdAtEpochMillis)}\\n${plaintext.take(900)}"
+                                    "$role · ${java.time.Instant.ofEpochMilli(message.createdAtEpochMillis)}\n${plaintext.take(900)}"
                                 } else null
                             }
                             .takeLast(8)
                         AgentToolResult(
                             true,
                             if (matches.isEmpty()) "В последних 120 завершённых сообщениях совпадений по запросу «$query» не найдено."
-                            else "Найдено совпадений: ${matches.size}.\\n" + matches.joinToString("\\n\\n")
+                            else "Найдено совпадений: ${matches.size}.\n" + matches.joinToString("\n\n")
                         )
                     }
                 },
