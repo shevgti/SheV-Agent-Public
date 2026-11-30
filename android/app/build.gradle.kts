@@ -30,7 +30,7 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
         val archive = layout.buildDirectory.file("downloads/$archiveName").get().asFile
         archive.parentFile.mkdirs()
         fun downloadReleaseAsset(url: String, destination: File, timeoutMs: Int) {
-            var lastFailure: java.io.IOException? = null
+            var lastFailure: IOException? = null
             repeat(3) { attempt ->
                 destination.delete()
                 val cacheBustedUrl = "$url?download=1&cacheBust=${System.nanoTime()}-$attempt"
@@ -56,11 +56,11 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
                         return
                     }
                     if (status == 618 || status in 500..599) {
-                        lastFailure = java.io.IOException("Transient GitHub release asset HTTP $status for $url")
+                        lastFailure = IOException("Transient GitHub release asset HTTP $status for $url")
                         return@repeat
                     }
                     error("GitHub release asset request failed with HTTP $status for $url")
-                } catch (failure: java.io.IOException) {
+                } catch (failure: IOException) {
                     lastFailure = failure
                     if (attempt == 2) throw failure
                 } finally {
@@ -68,7 +68,7 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
                 }
             }
             destination.delete()
-            throw lastFailure ?: java.io.IOException("GitHub release asset download failed after three attempts: $url")
+            throw lastFailure ?: IOException("GitHub release asset download failed after three attempts: $url")
         }
 
         val archiveUrl = "https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName"
