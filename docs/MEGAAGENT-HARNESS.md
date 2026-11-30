@@ -1,6 +1,6 @@
 # MegaAgent Harness — Ternary Bonsai 2 4B
 
-MegaAgent uses its own Kotlin orchestration harness over the on-device Ternary Bonsai 2 4B GGUF runtime. The harness is not DeepSeek Harness and does not load a second agent runtime.
+MegaAgent uses its own Kotlin orchestration harness over the on-device Ternary Bonsai 2 4B GGUF runtime. The production send path instantiates only MegaAgentHarness. No DeepSeek Harness implementation is registered in the production tool-routing path. BonsaiAgentTeam is a legacy specialist orchestrator, is not instantiated by the production path, and is deprecated. BonsaiModelHarness is a six-check model-quality diagnostic, not a second tool router.
 
 ## Tool-call protocol
 
