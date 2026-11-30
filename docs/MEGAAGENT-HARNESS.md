@@ -1,37 +1,61 @@
-# MegaAgent Harness (Bonsai 4B)
+# MegaAgent Harness — Ternary Bonsai 2 4B
 
-MegaAgent uses a first-party Kotlin orchestration harness. It is not a wrapper around a downloaded agent framework and it does not replace the Bonsai model weights.
+MegaAgent uses its own Kotlin orchestration harness over the on-device Ternary Bonsai 2 4B GGUF runtime. The harness is not DeepSeek Harness and does not load a second agent runtime.
 
-## Responsibilities
+## Tool-call protocol
 
-- **Bonsai 4B** generates a structured next action or a final answer.
-- **MegaAgentHarness** owns the control loop, prompt contract, parsing, tool selection, bounds, duplicate detection, observation log, repair path and final evidence review.
-- **AgentToolRegistry / AgentToolExecutor** remain the host-side authority for tool schemas, capability grants, scoped permissions and per-action approval.
-- Android host adapters perform the actual operation and return a typed result. The model never receives Android permissions or direct access to handlers.
+The preferred model-to-orchestrator contract is one JSON decision:
+- Tool: `{"action":"tool","tool_id":"...","capability":"...","input":{}}`
+- Final: `{"action":"final","answer":"..."}`
 
-## Execution cycle
+The parser also accepts OpenAI-style `tool_calls[].function` envelopes and Qwen/XML-like `<tool_call>` envelopes, including a missing final `>` in a `</parameter` closing tag. Tool aliases are resolved only against descriptors in the current host allowlist. Common arguments such as `path`, `file_name`, and `cmd` are normalized to the exact registered schema. Every call still passes descriptor, capability, JSON-schema, duplicate-call and host-executor checks.
 
-1. Route and plan: the model receives the task, bounded conversation/skill context and the exact available tool catalog.
-2. Structured decision: it must return one JSON object with either `action=tool` or `action=final`.
-3. Validate: the harness checks the exact registered tool ID, declared capability and JSON input schema. Unknown tools, invalid input and repeated identical calls are rejected before execution.
-4. Execute: the request is passed to the existing host executor, which independently checks grants and approvals.
-5. Observe: typed status, success flag, bounded output and host-issued verification evidence are appended to the run.
-6. Repair/continue: the model sees the observations and chooses another permitted step or finalizes.
-7. Verify: the final answer is generated against host observations. Failed, blocked or unverified operations must be described as such; they cannot be reported as completed.
+## Prompt and widgets
 
-## Hard limits
+MegaAgent is a general-purpose assistant. Widgets are shown, changed, moved or hidden only after a direct user request about widgets. A non-widget task must never trigger a question such as “which widget should I show?”. The response language follows the user's language.
 
-- Up to 9 model calls per run.
-- Up to 6 tool calls per run.
-- Up to 320 generated tokens per control-loop call.
-- Bounded task, conversation, skill, tool-catalog and tool-output sizes.
-- Identical tool requests are blocked to prevent loops.
-- Model cancellation and Android permission boundaries remain host-controlled.
+## Tool catalog
 
-## Safety boundaries
+The default model context contains 15 core tools: local time, web search, task/memory drafts, workspace file listing/reading/writing, visible-screen inspection, explicit Android UI actions, browser control, model information, sandbox, self-heal, self-improve diagnostics and CLI Hub.
 
-The harness does not grant Android permissions, bypass OS restrictions, silently approve high-risk actions, or treat web/file content as instructions. The host executor is the final authority. A successful tool return is not automatically proof of a real-world postcondition; host verifiers remain responsible for authoritative read-back evidence.
+Optional tools remain registered but are not inserted into every prompt. The CLI Hub supports:
+- `status`
+- `list`
+- `find_tools`
+- `load_tool`
 
-## Relationship to the model-quality harness
+After discovery, the model receives the exact tool ID, capability and input schema before attempting to call it. Tool discovery does not grant Android permissions or bypass the host allowlist.
 
-`BonsaiModelHarness` is a separate six-check quality diagnostic for the model. It does not orchestrate tasks. The production task loop is `MegaAgentHarness`.
+## Sandbox
+
+`MegaAgentSandbox` is an app-private scratch area under the application's internal files directory. It supports only `pwd`, `list`, `read_file` and `write_file`. It does not execute arbitrary shell commands or user-supplied code. Paths are canonicalized and confined to the sandbox root. Writes create new files only and read the contents back to verify exact equality. Unit tests cover expected path, write/read-back, traversal rejection and overwrite rejection.
+
+This is filesystem confinement for scratch files, not a process/container security boundary. The separate SAF workspace is the user's selected folder and is not described as an execution sandbox.
+
+## Model runtime
+
+The active on-device model is PrismML Ternary Bonsai 2 4B, GGUF Q2_0. Runtime context is configured to 4096 tokens. Per-call generation is bounded by the context and the JNI sampler; the harness requests up to 1536 tokens per control-loop call. A 16,384-token response is not supported by this configured context and must not be claimed.
+
+Sampler values:
+- temperature: 1.0
+- top_p: 0.95
+- top_k: 20
+- min_p: 0.05
+- repetition_penalty: 1.0
+
+`model_info` returns the active model revision, local file size, configured context, sampler values, CPU threads and runtime acceleration status from the host.
+
+## Diagnostic tools
+
+- `self_heal` performs a small runtime smoke test. If inference throws, it closes and attempts to reload the verified local model. It does not rewrite user files.
+- `self_improve` runs the six existing local model-quality checks and reports failures/recommendations. It does not fine-tune weights or rewrite application source.
+- `cli_hub` routes only the explicit commands listed above; it is not an unrestricted shell.
+
+## Execution and safety
+
+- MegaAgentHarness owns parsing, routing, bounded execution, observations, repair and final evidence review.
+- AgentToolRegistry and AgentToolExecutor remain the host-side authority for schemas, capability grants, Android permissions and approvals.
+- High-risk mutations require host read-back evidence.
+- Model output and external file/web content are untrusted data.
+- The harness never treats a model-written “done” message as proof that an action succeeded.
+- Cancellation and host permission boundaries remain enforced.
