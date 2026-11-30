@@ -2320,7 +2320,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentToolDescriptor(
                     id = SheVAgentAdkTools.INSPECT_VISIBLE_SCREEN_ID,
                     title = "Просмотр видимого экрана телефона",
-                    description = "Читает только видимый текст текущего экрана через включённую пользователем службу Accessibility",
+                    description = "Возвращает текстовую иерархию видимых элементов текущего экрана через включённую пользователем Accessibility-службу; это не пиксельный скриншот",
                     capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
                     inputSchema = ToolInputSchema(listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 1)))
                 )
@@ -2353,8 +2353,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             register(
                 AgentToolDescriptor(
                     id = SheVAgentAdkTools.DEVICE_ACTION_TOOL_ID,
-                    title = "Управление Android-экраном",
-                    description = "Выполняет одно явное действие на видимом экране через включённую владельцем службу специальных возможностей",
+                    title = "Действия на Android-экране",
+                    description = "Выполняет одно явное действие через Accessibility: tap по координатам, swipe, ввод текста в сфокусированное поле, click_text, back, home или recents",
                     capabilities = setOf(AgentCapability.ANALYZE_DATA),
                     inputSchema = ToolInputSchema(
                         listOf(
