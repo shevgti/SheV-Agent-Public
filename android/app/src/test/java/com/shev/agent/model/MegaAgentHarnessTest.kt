@@ -292,6 +292,49 @@ read
     }
 
     @Test
+    fun routesModelInfoToTheRegisteredHostToolAndReturnsItsActualOutput() {
+        val modelInfoTool = AgentToolDescriptor(
+            id = "agent.model_info",
+            title = "Информация о модели",
+            description = "Возвращает параметры активной локальной модели",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 32))
+            )
+        )
+        var invoked = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Параметры модели получены."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Параметры проверены."}"""
+                        else ->
+                            """{"action":"tool","tool_id":"agent.model_info","capability":"ANALYZE_DATA","input":{"query":"details"}}"""
+                    }
+                },
+                tools = listOf(modelInfoTool),
+                executeTool = {
+                    invoked++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(
+                            true,
+                            "Модель: Ternary Bonsai 2 4B; контекст: 4096; temperature=1.0; top_p=0.95; top_k=20; min_p=0.05; repetition_penalty=1.0."
+                        )
+                    )
+                }
+            ).run("Вызови model_info и покажи параметры модели.")
+        }
+
+        assertEquals(1, invoked)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.single().contains("Ternary Bonsai 2 4B"))
+        assertTrue(report.observations.single().contains("top_p=0.95"))
+    }
+
+    @Test
     fun ordinaryConversationCanReturnWithoutTools() {
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
