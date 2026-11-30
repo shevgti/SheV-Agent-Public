@@ -214,6 +214,84 @@ class MegaAgentHarnessTest {
     }
 
     @Test
+    fun acceptsMalformedXmlToolCallWithMissingClosingAngleBracket() {
+        val readTool = AgentToolDescriptor(
+            id = "device.read_workspace_file",
+            title = "Чтение файла",
+            description = "Читает файл из рабочей папки",
+            capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("documentUri", ToolInputType.STRING, required = true, maxLength = 256))
+            )
+        )
+        var executedInput: String? = null
+        var modelTurn = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    modelTurn++
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Файл прочитан."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Содержимое получено."}"""
+                        else -> """<tool_call>
+<function=tool_calls>
+<parameter=tool_name>
+read
+</parameter>
+<parameter=arguments>
+{"path":"content://com.android.externalstorage.documents/document/primary%3ADownload%2Ftest.txt"}
+</parameter"""
+                    }
+                },
+                tools = listOf(readTool),
+                executeTool = { request ->
+                    executedInput = request.input
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Проверочный текст")
+                    )
+                }
+            ).run("Прочитай файл test.txt.")
+        }
+
+        assertEquals(1, report.toolCalls)
+        assertTrue(executedInput.orEmpty().contains("documentUri"))
+        assertTrue(executedInput.orEmpty().contains("content://"))
+        assertTrue(report.observations.single().contains("Проверочный текст"))
+    }
+
+    @Test
+    fun acceptsOpenAiStyleToolCallsEnvelope() {
+        var executed = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Поиск выполнен."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Результат получен."}"""
+                        else ->
+                            """{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"search_web","arguments":"{\\"query\\":\\"официальная документация\\"}"}}]}"""
+                    }
+                },
+                tools = listOf(searchTool),
+                executeTool = {
+                    executed++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Найден официальный источник")
+                    )
+                }
+            ).run("Найди официальную документацию.")
+        }
+
+        assertEquals(1, executed)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.single().contains("Найден официальный источник"))
+    }
+
+    @Test
     fun ordinaryConversationCanReturnWithoutTools() {
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
