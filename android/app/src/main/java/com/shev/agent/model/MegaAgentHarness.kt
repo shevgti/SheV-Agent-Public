@@ -456,7 +456,7 @@ internal class MegaAgentHarness(
                 "(?is)<parameter\\s*=\\s*${Regex.escape(name)}\\s*>(.*?)(?=<parameter\\s*=|</function|</tool_call|$)"
             )
             return pattern.find(text)?.groupValues?.get(1)
-                ?.replace(Regex("(?is)</parameter\\s*>?$"), "")
+                ?.replace(Regex("(?is)</parameter\\s*>?\\s*$"), "")
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
         }
@@ -483,6 +483,8 @@ internal class MegaAgentHarness(
                     tools.firstOrNull { it.id.endsWith("web_search") }
                 "shell", "sandbox" ->
                     tools.firstOrNull { it.id == "agent.sandbox" }
+                "agent_status", "status" ->
+                    tools.firstOrNull { it.id == "agent.cli_hub" }
                 else -> null
             } ?: return null
 
@@ -505,6 +507,9 @@ internal class MegaAgentHarness(
         }
         if (inputObject.has("cmd") && !inputObject.has("command")) {
             inputObject.add("command", inputObject.remove("cmd"))
+        }
+        if (normalized in setOf("agent_status", "status")) {
+            inputObject.addProperty("command", "status")
         }
         if (inputObject.has("file_name") && !inputObject.has("fileName")) {
             inputObject.add("fileName", inputObject.remove("file_name"))
