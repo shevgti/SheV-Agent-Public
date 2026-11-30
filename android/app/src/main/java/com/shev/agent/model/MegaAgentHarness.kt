@@ -26,7 +26,7 @@ internal class MegaAgentHarness(
     data class Limits(
         val maxModelCalls: Int = 9,
         val maxToolSteps: Int = 6,
-        val maxTokensPerCall: Int = 320,
+        val maxTokensPerCall: Int = 768,
         val maxRequestChars: Int = 1_400,
         val maxContextChars: Int = 1_400,
         val maxToolOutputChars: Int = 1_200
@@ -341,10 +341,11 @@ internal class MegaAgentHarness(
         skills: String,
         catalog: String
     ) = buildString {
-        append("Ты — MegaAgent на локальной модели Bonsai 4B. Ты работаешь внутри собственного управляющего Harness. ")
-        append("Harness управляет циклом, проверяет каждый вызов и ограничивает инструменты. Не раскрывай внутренние рассуждения. Всегда отвечай по-русски. ")
-        append("Не выдумывай доступ, действия или результаты. Если инструмент нужен, используй его; если не нужен — ответь прямо. ")
-        append("Верни ровно один JSON-объект без Markdown в одном из форматов: ")
+        append("Ты — MegaAgent, помощник на локальной модели Ternary Bonsai 2 4B. Собственный Harness управляет выполнением задач и проверяет каждый вызов инструмента. ")
+        append("Ты универсальный помощник: сначала пойми обычную задачу пользователя, а не предполагай, что она связана с виджетами. ")
+        append("Виджеты — только по прямому запросу пользователя о показе, изменении, перемещении или скрытии виджета. Никогда не спрашивай «какой виджет показать», если пользователь сам не попросил виджет. ")
+        append("Отвечай на языке пользователя. Не выдумывай доступ, действия или результаты. Если инструмент не нужен — ответь естественно и прямо. ")
+        append("Для оркестратора верни ровно один JSON-объект без Markdown в одном из форматов: ")
         append("{\"action\":\"tool\",\"tool_id\":\"точный id\",\"capability\":\"ENUM\",\"input\":{}} ")
         append("или {\"action\":\"final\",\"answer\":\"итог\"}. Никаких других ключей и текста. ")
         append("Выбирай только инструмент из каталога; capability должна быть объявлена у него. ")
@@ -360,7 +361,7 @@ internal class MegaAgentHarness(
         catalog: String,
         observations: List<Observation>
     ) = buildString {
-        append("Ты — MegaAgent. Продолжи выполнение исходной задачи. Ответ строго JSON: ")
+        append("Ты — MegaAgent. Продолжи исходную задачу. Виджеты используй только по прямому запросу. Ответ оркестратору строго JSON: ")
         append("{\"action\":\"tool\",\"tool_id\":\"id\",\"capability\":\"ENUM\",\"input\":{}} ")
         append("или {\"action\":\"final\",\"answer\":\"итог\"}. ")
         append("Не повторяй идентичные вызовы. Не заявляй успех без status=COMPLETED и success=true. ")
@@ -377,31 +378,113 @@ internal class MegaAgentHarness(
             "или {\"action\":\"final\",\"answer\":\"итог\"}. Не добавляй Markdown. " +
             "Доступные инструменты:\n" + catalog + "\nПредыдущий ответ:\n" + raw.take(900)
 
+    /**
+     * Accept the native JSON contract plus common OpenAI/Qwen/XML tool-call envelopes.
+     * The model output is untrusted: aliases resolve only to descriptors already in this
+     * run's host allowlist, and the normal schema/capability checks still run afterwards.
+     */
     private fun parseDecision(raw: String): Decision? = runCatching {
         val text = raw.trim()
             .removePrefix("```json").removePrefix("```JSON")
             .removePrefix("```").removeSuffix("```").trim()
+        parseJsonDecision(text) ?: parseTaggedToolCall(text)
+    }.getOrNull()
+
+    private fun parseJsonDecision(text: String): Decision? {
         val json = runCatching { JsonParser.parseString(text).asJsonObject }.getOrElse {
             val start = text.indexOf('{')
             val end = text.lastIndexOf('}')
-            require(start >= 0 && end > start)
+            if (start < 0 || end <= start) return null
             JsonParser.parseString(text.substring(start, end + 1)).asJsonObject
         }
-        when (json.get("action")?.asString) {
-            "final" -> json.get("answer")?.takeIf { it.isJsonPrimitive }?.asString
+        when (json.get("action")?.takeIf { it.isJsonPrimitive }?.asString) {
+            "final" -> return json.get("answer")?.takeIf { it.isJsonPrimitive }?.asString
                 ?.takeIf { it.isNotBlank() }?.let { Decision.Final(it.take(4_000)) }
             "tool" -> {
-                val id = json.get("tool_id")?.asString ?: return null
-                val capability = AgentCapability.valueOf(json.get("capability")?.asString ?: return null)
-                val inputElement = json.get("input") ?: return null
-                val input = if (inputElement.isJsonPrimitive && inputElement.asJsonPrimitive.isString) {
-                    inputElement.asString
-                } else inputElement.toString()
-                Decision.Tool(id, capability, input)
+                val id = json.get("tool_id")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+                val capabilityName = json.get("capability")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+                val capability = runCatching { AgentCapability.valueOf(capabilityName) }.getOrNull() ?: return null
+                val input = json.get("input") ?: return null
+                return Decision.Tool(id, capability, input.asStringOrJson())
             }
-            else -> null
         }
-    }.getOrNull()
+
+        val calls = json.getAsJsonArray("tool_calls")
+        val call = calls?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+        val function = call?.getAsJsonObject("function")
+        val name = function?.get("name")?.asString
+            ?: json.get("tool_name")?.takeIf { it.isJsonPrimitive }?.asString
+            ?: return null
+        val arguments = function?.get("arguments")
+            ?: json.get("arguments")
+            ?: json.get("input")
+            ?: return null
+        return resolveNamedTool(name, arguments.asStringOrJson())
+    }
+
+    private fun parseTaggedToolCall(text: String): Decision.Tool? {
+        if (!text.contains("<tool_call", ignoreCase = true) &&
+            !text.contains("<function=", ignoreCase = true)) return null
+
+        fun parameter(name: String): String? {
+            val pattern = Regex(
+                "(?is)<parameter\\s*=\\s*${Regex.escape(name)}\\s*>(.*?)(?=<parameter\\s*=|</function|</tool_call|$)"
+            )
+            return pattern.find(text)?.groupValues?.get(1)
+                ?.replace(Regex("(?is)</parameter\\s*>?$"), "")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        }
+
+        val toolName = parameter("tool_name")
+            ?: Regex("(?is)<function\\s*=\\s*([^>\\s]+)").find(text)?.groupValues?.get(1)
+            ?: return null
+        val arguments = parameter("arguments") ?: parameter("input") ?: "{}"
+        return resolveNamedTool(toolName.trim(), arguments)
+    }
+
+    private fun resolveNamedTool(name: String, rawArguments: String): Decision.Tool? {
+        val normalized = name.trim().removeSurrounding("`").lowercase()
+        val descriptor = tools.firstOrNull { it.id.equals(normalized, ignoreCase = true) }
+            ?: tools.firstOrNull { it.id.substringAfterLast('.').equals(normalized, ignoreCase = true) }
+            ?: when (normalized) {
+                "read", "read_file", "read_workspace_file" ->
+                    tools.firstOrNull { it.id.endsWith("read_workspace_file") }
+                "write", "write_file", "create_file", "create_workspace_text_file" ->
+                    tools.firstOrNull { it.id.endsWith("create_workspace_text_file") }
+                "list", "ls", "list_files", "list_workspace_files" ->
+                    tools.firstOrNull { it.id.endsWith("list_workspace_files") }
+                "web", "search", "search_web", "web_search" ->
+                    tools.firstOrNull { it.id.endsWith("web_search") }
+                else -> null
+            } ?: return null
+
+        val inputObject = runCatching {
+            val candidate = rawArguments.trim()
+            val jsonText = if (candidate.startsWith("{")) candidate else {
+                val start = candidate.indexOf('{')
+                val end = candidate.lastIndexOf('}')
+                if (start >= 0 && end > start) candidate.substring(start, end + 1) else "{}"
+            }
+            JsonParser.parseString(jsonText).asJsonObject
+        }.getOrNull() ?: return null
+
+        // Normalize common argument spellings to the exact host schema.
+        if (inputObject.has("path") && !inputObject.has("documentUri") &&
+            descriptor.id.endsWith("read_workspace_file")) {
+            val path = inputObject.remove("path")?.asString.orEmpty()
+            val uri = if ("://" in path) path else android.net.Uri.fromFile(java.io.File(path)).toString()
+            inputObject.addProperty("documentUri", uri)
+        }
+        if (inputObject.has("file_name") && !inputObject.has("fileName")) {
+            inputObject.add("fileName", inputObject.remove("file_name"))
+        }
+        val capability = descriptor.capabilities.firstOrNull() ?: return null
+        return Decision.Tool(descriptor.id, capability, inputObject.toString())
+    }
+
+    private fun com.google.gson.JsonElement.asStringOrJson(): String =
+        if (isJsonPrimitive && asJsonPrimitive.isString) asString else toString()
 
     private fun fingerprint(decision: Decision.Tool): String {
         val source = "${decision.id}| ${decision.capability.name}| ${decision.input}"
