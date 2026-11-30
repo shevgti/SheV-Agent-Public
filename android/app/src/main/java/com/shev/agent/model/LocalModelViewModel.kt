@@ -828,6 +828,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private fun requiresBonsaiTools(message: String): Boolean {
         val text = message.lowercase()
         return listOf(
+            "model_info", "model info", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
             "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
             "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
             "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
@@ -2134,6 +2135,17 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = "agent.model_info",
+                    title = "Информация о модели",
+                    description = "Возвращает фактическую модель Bonsai, ревизию, размер файла, контекст, sampler и тип ускорения из загруженного runtime",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 32))
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = SheVAgentAdkTools.CURRENT_TIME_TOOL_ID,
                     title = "Текущее местное время",
                     description = "Возвращает фактические дату, время и часовой пояс устройства",
@@ -2373,6 +2385,14 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             mapOf(
                 SheVAgentAdkTools.TOOL_ID to AgentTool {
                     AgentToolResult(true, registry.list().joinToString("\n") { tool -> "${tool.id} | ${tool.title} | ${tool.capabilities.joinToString { it.name }} | ${tool.description} | input: ${tool.inputSchema?.describe() ?: "schema unavailable"}" })
+                },
+                "agent.model_info" to AgentTool { _ ->
+                    val activeModel = bonsaiBackend
+                    if (activeModel == null) {
+                        AgentToolResult(false, "Локальная модель Bonsai сейчас не загружена в память.", "MODEL_NOT_LOADED")
+                    } else {
+                        AgentToolResult(true, activeModel.modelInfo())
+                    }
                 },
                 SheVAgentAdkTools.CURRENT_TIME_TOOL_ID to currentTimeHandler,
                 SheVAgentAdkTools.LIST_WORKSPACE_FILES_ID to AgentTool { input ->
