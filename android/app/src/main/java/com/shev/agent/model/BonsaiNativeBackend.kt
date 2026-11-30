@@ -26,7 +26,7 @@ internal class BonsaiNativeBackend private constructor(
             appendLine("Контекст runtime: ${contextSize} токенов.")
             appendLine("Потоки CPU: ${threads}.")
             appendLine("Sampler: temperature=1.0, top_p=0.95, top_k=20, min_p=0.05, repetition_penalty=1.0.")
-            appendLine("Максимум генерации за один вызов: ${(contextSize / 2).coerceAtMost(2048)} токенов (ограничен размером контекста).")
+            appendLine("Запрошенный бюджет MegaAgent Harness: 1536 токенов на вызов; фактический нативный предел при этом контексте: ${(contextSize / 2).coerceAtMost(2048)} токенов.")
             appendLine("Ускорение: ${accelerationStatus}.")
         }.trim()
     }
