@@ -434,6 +434,53 @@ shell
     }
 
     @Test
+    fun shellDateAliasUsesTheRealLocalTimeTool() {
+        val timeTool = AgentToolDescriptor(
+            id = "agent.current_local_time",
+            title = "Текущее местное время",
+            description = "Возвращает точное время устройства",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 16))
+            )
+        )
+        var routedId: String? = null
+        var routedInput: String? = null
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Время получено."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Время проверено."}"""
+                        else -> """<tool_call>
+<function=tool_calls>
+<parameter=tool_name>
+shell
+</parameter>
+<parameter=arguments>
+{"command":"date"}
+</parameter"""
+                    }
+                },
+                tools = listOf(timeTool),
+                executeTool = { request ->
+                    routedId = request.toolId
+                    routedInput = request.input
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "12:34:56")
+                    )
+                }
+            ).run("Узнай текущее время через shell.")
+        }
+
+        assertEquals("agent.current_local_time", routedId)
+        assertTrue(routedInput.orEmpty().contains("\"query\""))
+        assertTrue(report.observations.single().contains("12:34:56"))
+    }
+
+    @Test
     fun ordinaryConversationCanReturnWithoutTools() {
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
