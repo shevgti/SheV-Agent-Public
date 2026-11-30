@@ -344,7 +344,7 @@ internal class MegaAgentHarness(
         val headChars = (maxChars * 2) / 3
         val tailChars = maxChars - headChars
         return prompt.take(headChars) +
-            "\\n[...середина контекста сокращена для окна модели...]\\n" +
+            "\n[...середина контекста сокращена для окна модели...]\n" +
             prompt.takeLast(tailChars)
     }
 
