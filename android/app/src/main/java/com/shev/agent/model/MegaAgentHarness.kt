@@ -470,9 +470,25 @@ internal class MegaAgentHarness(
 
     private fun resolveNamedTool(name: String, rawArguments: String): Decision.Tool? {
         val normalized = name.trim().removeSurrounding("`").lowercase()
-        val descriptor = tools.firstOrNull { it.id.equals(normalized, ignoreCase = true) }
-            ?: tools.firstOrNull { it.id.substringAfterLast('.').equals(normalized, ignoreCase = true) }
-            ?: when (normalized) {
+        val inputObject = runCatching {
+            val candidate = rawArguments.trim()
+            val jsonText = if (candidate.startsWith("{")) candidate else {
+                val jsonStart = candidate.indexOf('{')
+                val jsonEnd = candidate.lastIndexOf('}')
+                if (jsonStart >= 0 && jsonEnd > jsonStart) candidate.substring(jsonStart, jsonEnd + 1) else "{}"
+            }
+            JsonParser.parseString(jsonText).asJsonObject
+        }.getOrNull() ?: return null
+
+        val requestedCommand = inputObject.get("command")?.takeIf { it.isJsonPrimitive }?.asString
+            ?: inputObject.get("cmd")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        val isTimeShellAlias = normalized == "shell" &&
+            requestedCommand.trim().lowercase() in setOf("date", "time", "now", "current_time")
+        val resolvedName = if (isTimeShellAlias) "agent.current_local_time" else normalized
+
+        val descriptor = tools.firstOrNull { it.id.equals(resolvedName, ignoreCase = true) }
+            ?: tools.firstOrNull { it.id.substringAfterLast('.').equals(resolvedName, ignoreCase = true) }
+            ?: when (resolvedName) {
                 "read", "read_file", "read_workspace_file" ->
                     tools.firstOrNull { it.id.endsWith("read_workspace_file") }
                 "write", "write_file", "create_file", "create_workspace_text_file" ->
@@ -488,16 +504,11 @@ internal class MegaAgentHarness(
                 else -> null
             } ?: return null
 
-        val inputObject = runCatching {
-            val candidate = rawArguments.trim()
-            val jsonText = if (candidate.startsWith("{")) candidate else {
-                val start = candidate.indexOf('{')
-                val end = candidate.lastIndexOf('}')
-                if (start >= 0 && end > start) candidate.substring(start, end + 1) else "{}"
-            }
-            JsonParser.parseString(jsonText).asJsonObject
-        }.getOrNull() ?: return null
-
+        if (isTimeShellAlias) {
+            inputObject.addProperty("query", "now")
+            inputObject.remove("command")
+            inputObject.remove("cmd")
+        }
         // Normalize common argument spellings to the exact host schema.
         if (inputObject.has("path") && !inputObject.has("documentUri") &&
             descriptor.id.endsWith("read_workspace_file")) {
