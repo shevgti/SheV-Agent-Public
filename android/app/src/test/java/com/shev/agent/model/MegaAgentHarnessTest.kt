@@ -1,6 +1,8 @@
 package com.shev.agent.model
 
 import com.shev.agent.AgentCapability
+import com.shev.agent.device.MegaAgentSandbox
+import java.nio.file.Files
 import com.shev.agent.tools.AgentToolDescriptor
 import com.shev.agent.tools.AgentToolExecutionResult
 import com.shev.agent.tools.AgentToolExecutionStatus
@@ -332,6 +334,102 @@ read
         assertEquals(1, report.toolCalls)
         assertTrue(report.observations.single().contains("Ternary Bonsai 2 4B"))
         assertTrue(report.observations.single().contains("top_p=0.95"))
+    }
+
+    @Test
+    fun shellAliasRoutesOnlyToTheConfinedSandboxTool() {
+        val sandboxTool = AgentToolDescriptor(
+            id = "agent.sandbox",
+            title = "Изолированная песочница",
+            description = "Ограниченные файловые операции внутри приватного каталога",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(
+                    ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16,
+                        allowedValues = setOf("pwd", "list", "read_file", "write_file")),
+                    ToolInputField("path", ToolInputType.STRING, required = false, maxLength = 240),
+                    ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 512 * 1024)
+                )
+            )
+        )
+        val root = Files.createTempDirectory("megaagent-harness-sandbox").toFile()
+        try {
+            val sandbox = MegaAgentSandbox(root)
+            val report = kotlinx.coroutines.runBlocking {
+                MegaAgentHarness(
+                    model = BonsaiHarnessModel { prompt, _ ->
+                        when {
+                            "Наблюдения host-инструментов:" in prompt -> "Файл создан и прочитан обратно."
+                            "Фактические результаты:" in prompt ->
+                                """{"action":"final","answer":"Песочница проверена."}"""
+                            else -> """<tool_call>
+<function=tool_calls>
+<parameter=tool_name>
+shell
+</parameter>
+<parameter=arguments>
+{"cmd":"write_file","path":"probe.txt","content":"sandbox round-trip"}
+</parameter"""
+                        }
+                    },
+                    tools = listOf(sandboxTool),
+                    executeTool = { request ->
+                        val args = JsonParser.parseString(request.input).asJsonObject
+                        val output = sandbox.execute(
+                            args.get("command").asString,
+                            args.get("path")?.asString.orEmpty(),
+                            args.get("content")?.asString.orEmpty()
+                        )
+                        AgentToolExecutionResult(
+                            AgentToolExecutionStatus.COMPLETED,
+                            AgentToolResult(true, output)
+                        )
+                    }
+                ).run("Выполни shell: создай тестовый файл в песочнице и проверь его.")
+            }
+            assertEquals(1, report.toolCalls)
+            assertTrue(report.observations.single().contains("read_back_verified=true"))
+            assertTrue(report.observations.single().contains(root.canonicalFile.resolve("probe.txt").absolutePath))
+            assertEquals("sandbox round-trip", sandbox.execute("read_file", "probe.txt").substringAfter("content="))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun optionalToolsAreNotInsertedIntoEveryPrompt() {
+        val optionalWeather = AgentToolDescriptor(
+            id = "agent.current_weather",
+            title = "Погода",
+            description = "Необязательный инструмент погоды",
+            capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("city", ToolInputType.STRING, required = true, maxLength = 80))
+            )
+        )
+        val cliHub = AgentToolDescriptor(
+            id = "agent.cli_hub",
+            title = "CLI Hub",
+            description = "Находит и загружает необязательные инструменты",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 32))
+            )
+        )
+        var firstPrompt = ""
+        kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    firstPrompt = prompt
+                    "Привет! Чем помочь?"
+                },
+                tools = listOf(optionalWeather, cliHub),
+                executeTool = { error("Для обычного приветствия инструмент не нужен.") }
+            ).run("Привет!")
+        }
+
+        assertTrue(firstPrompt.contains("agent.cli_hub"))
+        assertFalse(firstPrompt.contains("agent.current_weather"))
     }
 
     @Test
