@@ -72,7 +72,7 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
         val archiveUrl = "https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName"
         if (!archive.isFile) downloadReleaseAsset(archiveUrl, archive, 120_000)
 
-        val checksumFile = archive.resolveSibling("$archiveName.sha256")
+        val checksumFile = File(archive.parentFile, "$archiveName.sha256")
         downloadReleaseAsset("$archiveUrl.sha256", checksumFile, 30_000)
         val expectedSha256 = checksumFile.readText()
             .trim().split(Regex("\\s+")).first()
@@ -88,9 +88,23 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
                 digest.update(buffer, 0, count)
             }
         }
-        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        var actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        if (actualSha256 != expectedSha256) {
+            archive.delete()
+            downloadReleaseAsset(archiveUrl, archive, 120_000)
+            val retryDigest = MessageDigest.getInstance("SHA-256")
+            archive.inputStream().buffered().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    retryDigest.update(buffer, 0, count)
+                }
+            }
+            actualSha256 = retryDigest.digest().joinToString("") { "%02x".format(it) }
+        }
         check(actualSha256 == expectedSha256) {
-            "Bonsai OpenCL ARM64 runtime checksum mismatch: $actualSha256"
+            "Bonsai OpenCL ARM64 runtime checksum mismatch after retry: $actualSha256"
         }
         outputDirectory.deleteRecursively()
         val arm64Directory = outputDirectory.resolve("arm64-v8a")
