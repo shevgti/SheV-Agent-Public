@@ -759,7 +759,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         val backend = BonsaiNativeBackend.load(
             bonsaiInstaller.installedRuntimeLibDirectory(),
             bonsaiInstaller.installedModelFile(),
-            contextSize = 2048
+            contextSize = 4096
         )
         try {
             val smoke = backend.generate("Ответь одним словом: готов", 16)
