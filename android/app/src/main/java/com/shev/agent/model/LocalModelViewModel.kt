@@ -2462,7 +2462,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         val report = BonsaiModelHarness.run(active)
                         AgentToolResult(
                             true,
-                            report.toRussianSummary() + "\\nПроверка измеряет качество ответов. Она не переобучает веса и не изменяет код приложения."
+                            report.toRussianSummary() + "\nПроверка измеряет качество ответов. Она не переобучает веса и не изменяет код приложения."
                         )
                     }
                 },
@@ -2477,11 +2477,11 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             true,
                             "MegaAgent активен. Модель: ${if (bonsaiBackend != null) "загружена" else "не загружена"}. " +
                                 (bonsaiBackend?.modelInfo() ?: "Runtime недоступен.") +
-                                "\\nРабочая папка и разрешения проверяются отдельно при каждом действии."
+                                "\nРабочая папка и разрешения проверяются отдельно при каждом действии."
                         )
                         "list" -> AgentToolResult(
                             true,
-                            available.joinToString("\\n") { "${it.id} | ${it.title} | ${it.capabilities.joinToString { cap -> cap.name }}" }
+                            available.joinToString("\n") { "${it.id} | ${it.title} | ${it.capabilities.joinToString { cap -> cap.name }}" }
                         )
                         "find_tools" -> {
                             val matches = available.filter {
