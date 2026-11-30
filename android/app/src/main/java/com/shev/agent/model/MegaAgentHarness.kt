@@ -24,17 +24,17 @@ internal class MegaAgentHarness(
     private val limits: Limits = Limits()
 ) {
     data class Limits(
-        val maxModelCalls: Int = 9,
-        val maxToolSteps: Int = 6,
-        val maxTokensPerCall: Int = 768,
-        val maxRequestChars: Int = 1_400,
-        val maxContextChars: Int = 1_400,
-        val maxToolOutputChars: Int = 1_200
+        val maxModelCalls: Int = 16,
+        val maxToolSteps: Int = 8,
+        val maxTokensPerCall: Int = 1_536,
+        val maxRequestChars: Int = 4_000,
+        val maxContextChars: Int = 4_000,
+        val maxToolOutputChars: Int = 4_000
     ) {
         init {
             require(maxModelCalls in 2..16)
             require(maxToolSteps in 1..8)
-            require(maxTokensPerCall in 64..768)
+            require(maxTokensPerCall in 64..2_048)
             require(maxRequestChars in 128..4_000)
             require(maxContextChars in 0..4_000)
             require(maxToolOutputChars in 128..4_000)
@@ -91,7 +91,7 @@ internal class MegaAgentHarness(
         require(request.isNotBlank()) { "Пустая задача MegaAgent." }
         val boundedRequest = request.take(limits.maxRequestChars)
         val context = conversationContext.takeLast(limits.maxContextChars)
-        val skills = verifiedSkillContext.take(700)
+        val skills = verifiedSkillContext.take(2_000)
         val catalog = buildCatalog()
         val observations = mutableListOf<Observation>()
         val seenCalls = mutableSetOf<String>()
@@ -109,7 +109,7 @@ internal class MegaAgentHarness(
                 toolCalls,
                 limits.maxToolSteps
             ))
-            lastModelText = model.generate(nextPrompt.take(7_000), limits.maxTokensPerCall).trim()
+            lastModelText = model.generate(nextPrompt.take(10_000), limits.maxTokensPerCall).trim()
             modelCalls++
 
             val decision = parseDecision(lastModelText)
@@ -287,7 +287,7 @@ internal class MegaAgentHarness(
         var callsUsed = modelCalls
         val hardBlocked = blockedReason != null
         val answer = if (!hardBlocked && callsUsed < limits.maxModelCalls) {
-            val raw = model.generate(prompt.take(6_500), 220).trim()
+            val raw = model.generate(prompt.take(8_000), 512).trim()
             callsUsed++
             when (val parsed = parseDecision(raw)) {
                 is Decision.Final -> parsed.answer
