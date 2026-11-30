@@ -2149,6 +2149,20 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = "agent.plan_task",
+                    title = "Планирование задачи",
+                    description = "Фиксирует краткий упорядоченный план из 1–8 шагов перед выполнением многошаговой задачи",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("task", ToolInputType.STRING, required = true, maxLength = 500),
+                            ToolInputField("steps", ToolInputType.STRING, required = true, maxLength = 4_000)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = "agent.model_info",
                     title = "Информация о модели",
                     description = "Возвращает фактическую модель Bonsai, ревизию, размер файла, контекст, sampler и тип ускорения из загруженного runtime",
@@ -2468,6 +2482,22 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             mapOf(
                 SheVAgentAdkTools.TOOL_ID to AgentTool {
                     AgentToolResult(true, registry.list().joinToString("\n") { tool -> "${tool.id} | ${tool.title} | ${tool.capabilities.joinToString { it.name }} | ${tool.description} | input: ${tool.inputSchema?.describe() ?: "schema unavailable"}" })
+                },
+                "agent.plan_task" to AgentTool { input ->
+                    try {
+                        val payload = JsonParser.parseString(input).asJsonObject
+                        val task = payload.get("task")?.asString.orEmpty().trim()
+                        val stepsJson = payload.get("steps")?.asString.orEmpty()
+                        val steps = JsonParser.parseString(stepsJson).asJsonArray
+                            .map { it.asString.trim() }
+                            .filter { it.isNotBlank() }
+                        require(task.isNotBlank()) { "Не указана задача для планирования." }
+                        require(steps.isNotEmpty() && steps.size <= 8) { "План должен содержать от 1 до 8 шагов." }
+                        require(steps.all { it.length <= 240 }) { "Слишком длинный шаг плана." }
+                        AgentToolResult(true, "План задачи: $task\n" + steps.mapIndexed { index, step -> "${index + 1}. $step" }.joinToString("\n"))
+                    } catch (failure: Exception) {
+                        AgentToolResult(false, failure.message ?: "Не удалось проверить план.", "INVALID_TASK_PLAN")
+                    }
                 },
                 "agent.model_info" to AgentTool { _ ->
                     val activeModel = bonsaiBackend
