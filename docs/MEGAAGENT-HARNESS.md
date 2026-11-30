@@ -14,17 +14,26 @@ The parser also accepts OpenAI-style `tool_calls[].function` envelopes and Qwen/
 
 MegaAgent is a general-purpose assistant. Widgets are shown, changed, moved or hidden only after a direct user request about widgets. A non-widget task must never trigger a question such as “which widget should I show?”. The response language follows the user's language.
 
-## Tool catalog
+## Core tool surface
 
-The default model context contains 15 core tools: local time, web search, task drafts, encrypted conversation memory search, workspace file listing/reading/writing, visible-screen inspection, explicit Android UI actions, browser control, model information, sandbox, self-heal, self-improve diagnostics and CLI Hub.
+The default prompt exposes seven core tools, not the full registry:
+- `device.inspect_visible_screen` — reads the visible Accessibility hierarchy and text. This is not a pixel screenshot or OCR image feed.
+- `agent.plan_task` — validates and records a bounded 1–8 step plan before multi-step work.
+- `device.perform_android_action` — one unified Android action endpoint: tap, swipe, type into the focused field, click visible text, back, home or recents.
+- `device.list_workspace_files` — list entries in the user-selected workspace.
+- `device.read_workspace_file` — read a file in that selected workspace.
+- `device.create_workspace_text_file` — create a new UTF-8 file in that selected workspace and read it back.
+- `agent.memory_search` — search recent encrypted conversation history and up to five relevant verified skills. Conversation turns are persisted automatically.
 
-Optional tools remain registered but are not inserted into every prompt. The CLI Hub supports (and the parser accepts `agent_status` as a shortcut for `status`):
-- `status`
-- `list`
-- `find_tools`
-- `load_tool`
+The system prompt prescribes the loop: inspect screen → plan_task → perform one action → inspect screen again and verify. The model must not claim success based only on the action return.
 
-After discovery, the model receives the exact tool ID, capability and input schema before attempting to call it. Skill-draft saving, weather and gallery selection remain optional and can be found through `find_tools`. Tool discovery does not grant Android permissions or bypass the host allowlist.
+Other tools stay registered behind the CLI Hub and are not injected into every prompt. The previous separate phone action names are consolidated into one action endpoint; browser control is not a second screenshot tool.
+
+## Device and computer boundaries
+
+The Android interaction endpoint uses the user-enabled Accessibility service, not ADB. It supports UI gestures and focused-field text entry subject to Android restrictions and the service being enabled. The current screen inspection returns an Accessibility text/tree snapshot, not an actual bitmap screenshot; image-based visual reasoning needs a separately implemented MediaProjection/screenshot pipeline and model image input.
+
+The selected SAF workspace is the real user-authorized file area and is separate from `MegaAgentSandbox`. The sandbox only confines scratch/test files and does not intercept SAF file reads/writes. Arbitrary host shell, Windows process control, and ADB server commands are not currently implemented in this Android-only app branch. They require a paired desktop companion/ADB bridge with explicit connection and scoped authorization; MegaAgent must report them unavailable rather than pretend to execute them.
 
 ## Sandbox
 
