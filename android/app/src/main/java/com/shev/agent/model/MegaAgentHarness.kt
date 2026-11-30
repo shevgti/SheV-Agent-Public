@@ -349,22 +349,13 @@ internal class MegaAgentHarness(
     }
 
     private val coreToolIds = setOf(
-        "agent.current_local_time",
-        "agent.web_search",
         "agent.plan_task",
-        "agent.create_task_draft",
         "agent.memory_search",
         "device.list_workspace_files",
         "device.inspect_visible_screen",
         "device.read_workspace_file",
         "device.create_workspace_text_file",
-        "device.perform_android_action",
-        "browser.agent_command",
-        "agent.model_info",
-        "agent.sandbox",
-        "agent.self_heal",
-        "agent.self_improve",
-        "agent.cli_hub"
+        "device.perform_android_action"
     )
 
     /** Keep the default context focused; optional tools are discoverable through cli_hub. */
