@@ -2644,10 +2644,21 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                 } else null
                             }
                             .takeLast(8)
+                        val relevantSkills = skillLibrary.retrieveFor(query, limit = 5)
+                            .map { skill -> "Навык: ${skill.title}\n${skill.summary}\n${skill.instructions.take(700)}" }
+                        val resultSections = buildList {
+                            if (matches.isNotEmpty()) {
+                                add("Совпадения в последних 120 сообщениях (${matches.size}):\n" + matches.joinToString("\n\n"))
+                            }
+                            if (relevantSkills.isNotEmpty()) {
+                                add("Релевантные проверенные навыки (не более пяти):\n" + relevantSkills.joinToString("\n\n"))
+                            }
+                        }
                         AgentToolResult(
                             true,
-                            if (matches.isEmpty()) "В последних 120 завершённых сообщениях совпадений по запросу «$query» не найдено."
-                            else "Найдено совпадений: ${matches.size}.\n" + matches.joinToString("\n\n")
+                            resultSections.joinToString("\n\n").ifBlank {
+                                "В последних 120 завершённых сообщениях и проверенной библиотеке навыков совпадений по запросу «$query» не найдено."
+                            }
                         )
                     }
                 },
