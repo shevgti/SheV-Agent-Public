@@ -542,7 +542,7 @@ internal class MegaAgentHarness(
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
             "информация о модели", "параметры модели", "самодиагностика", "самовосстановление", "самоулучшение", "вызови инструмент",
             "найди", "поищи", "проверь", "открой", "перейди", "зайди", "скачай", "загрузи",
             "галере", "фото", "браузер", "сайт", "страниц", "прочитай файл", "покажи пап",
