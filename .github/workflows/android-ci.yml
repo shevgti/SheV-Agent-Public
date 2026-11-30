@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   pull_request:
-    branches: [main, feat/codex-app-server-android-native, megaagent/bonsai-adreno-opencl]
+    branches: [main, feat/codex-app-server-android-native, megaagent/bonsai-adreno-opencl, megaagent/bonsai-4b-mobile]
     paths:
       - "android/**"
       - ".github/workflows/android-ci.yml"
