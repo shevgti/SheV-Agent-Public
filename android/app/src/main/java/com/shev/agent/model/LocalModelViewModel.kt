@@ -2360,11 +2360,11 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         listOf(
                             ToolInputField("action", ToolInputType.STRING, required = true, maxLength = 20, allowedValues = setOf("back", "home", "recents", "click_text", "tap", "swipe", "type_text")),
                             ToolInputField("visibleText", ToolInputType.STRING, required = false, maxLength = 160),
-                            ToolInputField("x", ToolInputType.NUMBER, required = false),
-                            ToolInputField("y", ToolInputType.NUMBER, required = false),
-                            ToolInputField("endX", ToolInputType.NUMBER, required = false),
-                            ToolInputField("endY", ToolInputType.NUMBER, required = false),
-                            ToolInputField("durationMs", ToolInputType.NUMBER, required = false),
+                            ToolInputField("x", ToolInputType.INTEGER, required = false),
+                            ToolInputField("y", ToolInputType.INTEGER, required = false),
+                            ToolInputField("endX", ToolInputType.INTEGER, required = false),
+                            ToolInputField("endY", ToolInputType.INTEGER, required = false),
+                            ToolInputField("durationMs", ToolInputType.INTEGER, required = false),
                             ToolInputField("text", ToolInputType.STRING, required = false, maxLength = 2_000)
                         )
                     )
