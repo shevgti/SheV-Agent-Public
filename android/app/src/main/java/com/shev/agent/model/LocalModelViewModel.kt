@@ -2471,31 +2471,6 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         AgentToolResult(true, activeModel.modelInfo())
                     }
                 },
-                "agent.memory_search" to AgentTool { input ->
-                    val query = runCatching { JsonParser.parseString(input).asJsonObject.get("query")?.asString.orEmpty() }
-                        .getOrDefault("")
-                        .trim()
-                    if (query.isBlank()) {
-                        AgentToolResult(false, "Укажи, что именно искать в локальной памяти.", "QUERY_REQUIRED")
-                    } else {
-                        val matches = dao.getRecentCompletedConversationMessages(120)
-                            .asReversed()
-                            .mapNotNull { message ->
-                                val plaintext = runCatching { LocalMessageCipher.decrypt(message.content) }.getOrNull()
-                                    ?: return@mapNotNull null
-                                if (plaintext.contains(query, ignoreCase = true)) {
-                                    val role = if (message.role == ConversationContextBuilder.ROLE_USER) "Пользователь" else "MegaAgent"
-                                    "$role · ${java.time.Instant.ofEpochMilli(message.createdAtEpochMillis)}\n${plaintext.take(900)}"
-                                } else null
-                            }
-                            .takeLast(8)
-                        AgentToolResult(
-                            true,
-                            if (matches.isEmpty()) "В последних 120 завершённых сообщениях совпадений по запросу «$query» не найдено."
-                            else "Найдено совпадений: ${matches.size}.\n" + matches.joinToString("\n\n")
-                        )
-                    }
-                },
                 "agent.sandbox" to AgentTool { input ->
                     val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
                     val command = payload?.get("command")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
@@ -2651,6 +2626,31 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 }
             ),
             suspendingHandlers = mapOf(
+                "agent.memory_search" to SuspendingAgentTool { input ->
+                    val query = runCatching { JsonParser.parseString(input).asJsonObject.get("query")?.asString.orEmpty() }
+                        .getOrDefault("")
+                        .trim()
+                    if (query.isBlank()) {
+                        AgentToolResult(false, "Укажи, что именно искать в локальной памяти.", "QUERY_REQUIRED")
+                    } else {
+                        val matches = dao.getRecentCompletedConversationMessages(120)
+                            .asReversed()
+                            .mapNotNull { message ->
+                                val plaintext = runCatching { LocalMessageCipher.decrypt(message.content) }.getOrNull()
+                                    ?: return@mapNotNull null
+                                if (plaintext.contains(query, ignoreCase = true)) {
+                                    val role = if (message.role == ConversationContextBuilder.ROLE_USER) "Пользователь" else "MegaAgent"
+                                    "$role · ${java.time.Instant.ofEpochMilli(message.createdAtEpochMillis)}\n${plaintext.take(900)}"
+                                } else null
+                            }
+                            .takeLast(8)
+                        AgentToolResult(
+                            true,
+                            if (matches.isEmpty()) "В последних 120 завершённых сообщениях совпадений по запросу «$query» не найдено."
+                            else "Найдено совпадений: ${matches.size}.\n" + matches.joinToString("\n\n")
+                        )
+                    }
+                },
                 SheVAgentAdkTools.CREATE_TASK_DRAFT_ID to taskDraftHandler,
                 SheVAgentAdkTools.SAVE_SKILL_DRAFT_TOOL_ID to skillDraftHandler,
                 SheVAgentAdkTools.OPEN_GALLERY_TOOL_ID to SuspendingAgentTool { requestGallerySelection() },
