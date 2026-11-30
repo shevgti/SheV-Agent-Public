@@ -16,21 +16,21 @@ MegaAgent is a general-purpose assistant. Widgets are shown, changed, moved or h
 
 ## Tool catalog
 
-The default model context contains 15 core tools: local time, web search, task/memory drafts, workspace file listing/reading/writing, visible-screen inspection, explicit Android UI actions, browser control, model information, sandbox, self-heal, self-improve diagnostics and CLI Hub.
+The default model context contains 15 core tools: local time, web search, task drafts, encrypted conversation memory search, workspace file listing/reading/writing, visible-screen inspection, explicit Android UI actions, browser control, model information, sandbox, self-heal, self-improve diagnostics and CLI Hub.
 
-Optional tools remain registered but are not inserted into every prompt. The CLI Hub supports:
+Optional tools remain registered but are not inserted into every prompt. The CLI Hub supports (and the parser accepts `agent_status` as a shortcut for `status`):
 - `status`
 - `list`
 - `find_tools`
 - `load_tool`
 
-After discovery, the model receives the exact tool ID, capability and input schema before attempting to call it. Tool discovery does not grant Android permissions or bypass the host allowlist.
+After discovery, the model receives the exact tool ID, capability and input schema before attempting to call it. Skill-draft saving, weather and gallery selection remain optional and can be found through `find_tools`. Tool discovery does not grant Android permissions or bypass the host allowlist.
 
 ## Sandbox
 
 `MegaAgentSandbox` is an app-private scratch area under the application's internal files directory. It supports only `pwd`, `list`, `read_file` and `write_file`. It does not execute arbitrary shell commands or user-supplied code. Paths are canonicalized and confined to the sandbox root. Writes create new files only and read the contents back to verify exact equality. Unit tests cover expected path, write/read-back, traversal rejection and overwrite rejection.
 
-This is filesystem confinement for scratch files, not a process/container security boundary. The separate SAF workspace is the user's selected folder and is not described as an execution sandbox.
+This is filesystem confinement for scratch files, not a process/container security boundary. The parser accepts `shell` as a compatibility alias only for these four sandbox operations; it never starts /bin/sh or executes arbitrary commands. The separate SAF workspace is the user's selected folder and is not described as an execution sandbox.
 
 ## Model runtime
 
