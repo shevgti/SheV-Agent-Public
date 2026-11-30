@@ -1,5 +1,6 @@
 package com.shev.agent.model
 
+import com.google.gson.JsonParser
 import com.shev.agent.AgentCapability
 import com.shev.agent.device.MegaAgentSandbox
 import java.nio.file.Files
