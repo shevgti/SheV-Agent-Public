@@ -7,7 +7,7 @@ import java.io.File
 internal class BonsaiNativeBackend private constructor(
     private var handle: Long,
     private val modelFile: File,
-    private val contextSize: Int,
+    override val contextSize: Int,
     private val threads: Int
 ) : Closeable, BonsaiHarnessModel {
     val accelerationStatus: String
@@ -26,7 +26,7 @@ internal class BonsaiNativeBackend private constructor(
             appendLine("Контекст runtime: ${contextSize} токенов.")
             appendLine("Потоки CPU: ${threads}.")
             appendLine("Sampler: temperature=1.0, top_p=0.95, top_k=20, min_p=0.05, repetition_penalty=1.0.")
-            appendLine("Запрошенный бюджет MegaAgent Harness: 1536 токенов на вызов; фактический нативный предел при этом контексте: ${(contextSize / 2).coerceAtMost(2048)} токенов.")
+            appendLine("Лимит MegaAgent Harness: ${(contextSize / 4).coerceAtMost(1_536)} токенов на вызов; нативный предел: ${(contextSize / 2).coerceAtMost(2_048)} токенов.")
             appendLine("Ускорение: ${accelerationStatus}.")
         }.trim()
     }
