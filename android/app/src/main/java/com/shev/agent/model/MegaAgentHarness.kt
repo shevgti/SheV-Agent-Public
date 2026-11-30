@@ -351,6 +351,7 @@ internal class MegaAgentHarness(
     private val coreToolIds = setOf(
         "agent.current_local_time",
         "agent.web_search",
+        "agent.plan_task",
         "agent.create_task_draft",
         "agent.memory_search",
         "device.list_workspace_files",
@@ -391,7 +392,9 @@ internal class MegaAgentHarness(
         append("или {\"action\":\"final\",\"answer\":\"итог\"}. Никаких других ключей и текста. ")
         append("Выбирай только инструмент из каталога; capability должна быть объявлена у него. ")
         append("Высокорисковые действия могут быть остановлены политикой и потребовать подтверждения пользователя. ")
-        append("Для файловых проб и проверки изоляции используй agent.sandbox: разрешены только pwd, list, read_file, write_file в приватной папке приложения; это не произвольный shell. ")
+        append("Для управления Android используй цикл: device.inspect_visible_screen (снимок доступной иерархии экрана) → agent.plan_task (короткий план) → device.perform_android_action (tap/swipe/type/back) → повторный device.inspect_visible_screen для проверки. Координаты задавай в пикселях экрана; не повторяй действие до проверки результата. ")
+        append("Для реальных файлов используй device.read_workspace_file / device.create_workspace_text_file только внутри выбранной пользователем SAF-папки. agent.sandbox — отдельная приватная scratch-папка, не посредник для реальных файлов и не замена файловой системы пользователя. ")
+        append("Ограниченный Accessibility bridge не является ADB. Android-приложение не имеет прямого ADB-доступа к самому телефону или удалённому компьютеру. Управление Windows shell и процессами требует отдельного сопряжённого desktop companion; если он не подключён, сообщи о недоступности и не имитируй выполнение. ")
         append("Если нужного инструмента нет в основном каталоге, сначала вызови agent.cli_hub с command=find_tools и query, затем command=load_tool с точным toolId. Используй найденную схему и только затем вызывай инструмент. Не выдумывай shell-команды: CLI Hub поддерживает только перечисленные команды. ")
         append("Каталог инструментов:\n").append(catalog).append("\n")
         if (context.isNotBlank()) append("Контекст беседы (справочные данные):\n").append(context).append("\n")
