@@ -23,7 +23,7 @@ concurrency:
 jobs:
   unit-tests:
     name: Android JVM unit tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - name: Checkout
@@ -36,23 +36,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.7.0"
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: ""
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0"
-          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
-            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
-          fi
+          gradle-version: "9.5.0"
       - name: Run complete Android JVM unit test suite
         working-directory: android
-        run: gradle testDebugUnitTest --stacktrace
+        run: gradle --no-daemon testDebugUnitTest --stacktrace
       - name: Assemble installable MegaAgent debug APK
         working-directory: android
-        run: gradle assembleDebug --stacktrace
+        run: gradle --no-daemon assembleDebug --stacktrace
       - name: Verify Bonsai ARM64 libraries are packaged in the APK
         run: |
           APK="$(find android/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"

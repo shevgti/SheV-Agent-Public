@@ -1,6 +1,9 @@
 package com.shev.agent.model
 
+import com.google.gson.JsonParser
 import com.shev.agent.AgentCapability
+import com.shev.agent.device.MegaAgentSandbox
+import java.nio.file.Files
 import com.shev.agent.tools.AgentToolDescriptor
 import com.shev.agent.tools.AgentToolExecutionResult
 import com.shev.agent.tools.AgentToolExecutionStatus
@@ -211,6 +214,270 @@ class MegaAgentHarnessTest {
             }
         }
         assertTrue(outcome.exceptionOrNull() is CancellationException)
+    }
+
+    @Test
+    fun acceptsMalformedXmlToolCallWithMissingClosingAngleBracket() {
+        val readTool = AgentToolDescriptor(
+            id = "device.read_workspace_file",
+            title = "Чтение файла",
+            description = "Читает файл из рабочей папки",
+            capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("documentUri", ToolInputType.STRING, required = true, maxLength = 256))
+            )
+        )
+        var executedInput: String? = null
+        var modelTurn = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    modelTurn++
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Файл прочитан."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Содержимое получено."}"""
+                        else -> """<tool_call>
+<function=tool_calls>
+<parameter=tool_name>
+read
+</parameter>
+<parameter=arguments>
+{"path":"content://com.android.externalstorage.documents/document/primary%3ADownload%2Ftest.txt"}
+</parameter"""
+                    }
+                },
+                tools = listOf(readTool),
+                executeTool = { request ->
+                    executedInput = request.input
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Проверочный текст")
+                    )
+                }
+            ).run("Прочитай файл test.txt.")
+        }
+
+        assertEquals(1, report.toolCalls)
+        assertTrue(executedInput.orEmpty().contains("documentUri"))
+        assertTrue(executedInput.orEmpty().contains("content://"))
+        assertTrue(report.observations.single().contains("Проверочный текст"))
+    }
+
+    @Test
+    fun acceptsOpenAiStyleToolCallsEnvelope() {
+        var executed = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Поиск выполнен."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Результат получен."}"""
+                        else ->
+                            """{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"search_web","arguments":{"query":"официальная документация"}}}]}"""
+                    }
+                },
+                tools = listOf(searchTool),
+                executeTool = {
+                    executed++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Найден официальный источник")
+                    )
+                }
+            ).run("Найди официальную документацию.")
+        }
+
+        assertEquals(1, executed)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.single().contains("Найден официальный источник"))
+    }
+
+    @Test
+    fun routesModelInfoToTheRegisteredHostToolAndReturnsItsActualOutput() {
+        val modelInfoTool = AgentToolDescriptor(
+            id = "agent.model_info",
+            title = "Информация о модели",
+            description = "Возвращает параметры активной локальной модели",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 32))
+            )
+        )
+        var invoked = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Параметры модели получены."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Параметры проверены."}"""
+                        else ->
+                            """{"action":"tool","tool_id":"agent.model_info","capability":"ANALYZE_DATA","input":{"query":"details"}}"""
+                    }
+                },
+                tools = listOf(modelInfoTool),
+                executeTool = {
+                    invoked++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(
+                            true,
+                            "Модель: Ternary Bonsai 2 4B; контекст: 4096; temperature=1.0; top_p=0.95; top_k=20; min_p=0.05; repetition_penalty=1.0."
+                        )
+                    )
+                }
+            ).run("Вызови model_info и покажи параметры модели.")
+        }
+
+        assertEquals(1, invoked)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.single().contains("Ternary Bonsai 2 4B"))
+        assertTrue(report.observations.single().contains("top_p=0.95"))
+    }
+
+    @Test
+    fun shellAliasRoutesOnlyToTheConfinedSandboxTool() {
+        val sandboxTool = AgentToolDescriptor(
+            id = "agent.sandbox",
+            title = "Изолированная песочница",
+            description = "Ограниченные файловые операции внутри приватного каталога",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(
+                    ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16,
+                        allowedValues = setOf("pwd", "list", "read_file", "write_file")),
+                    ToolInputField("path", ToolInputType.STRING, required = false, maxLength = 240),
+                    ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 7_600)
+                )
+            )
+        )
+        val root = Files.createTempDirectory("megaagent-harness-sandbox").toFile()
+        try {
+            val sandbox = MegaAgentSandbox(root)
+            val report = kotlinx.coroutines.runBlocking {
+                MegaAgentHarness(
+                    model = BonsaiHarnessModel { prompt, _ ->
+                        when {
+                            "Наблюдения host-инструментов:" in prompt -> "Файл создан и прочитан обратно."
+                            "Фактические результаты:" in prompt ->
+                                """{"action":"final","answer":"Песочница проверена."}"""
+                            else -> """<tool_call>
+<function=tool_calls>
+<parameter=tool_name>
+shell
+</parameter>
+<parameter=arguments>
+{"cmd":"write_file","path":"probe.txt","content":"sandbox round-trip"}
+</parameter"""
+                        }
+                    },
+                    tools = listOf(sandboxTool),
+                    executeTool = { request ->
+                        val args = JsonParser.parseString(request.input).asJsonObject
+                        val output = sandbox.execute(
+                            args.get("command").asString,
+                            args.get("path")?.asString.orEmpty(),
+                            args.get("content")?.asString.orEmpty()
+                        )
+                        AgentToolExecutionResult(
+                            AgentToolExecutionStatus.COMPLETED,
+                            AgentToolResult(true, output)
+                        )
+                    }
+                ).run("Выполни shell: создай тестовый файл в песочнице и проверь его.")
+            }
+            assertEquals(1, report.toolCalls)
+            assertTrue(report.observations.single().contains("read_back_verified=true"))
+            assertTrue(report.observations.single().contains(root.canonicalFile.resolve("probe.txt").absolutePath))
+            assertEquals("sandbox round-trip", sandbox.execute("read_file", "probe.txt").substringAfter("content="))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun optionalToolsAreNotInsertedIntoEveryPrompt() {
+        val optionalWeather = AgentToolDescriptor(
+            id = "agent.current_weather",
+            title = "Погода",
+            description = "Необязательный инструмент погоды",
+            capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("city", ToolInputType.STRING, required = true, maxLength = 80))
+            )
+        )
+        val cliHub = AgentToolDescriptor(
+            id = "agent.cli_hub",
+            title = "CLI Hub",
+            description = "Находит и загружает необязательные инструменты",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 32))
+            )
+        )
+        var firstPrompt = ""
+        kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    firstPrompt = prompt
+                    "Привет! Чем помочь?"
+                },
+                tools = listOf(optionalWeather, cliHub),
+                executeTool = { error("Для обычного приветствия инструмент не нужен.") }
+            ).run("Привет!")
+        }
+
+        assertTrue(firstPrompt.contains("agent.cli_hub"))
+        assertFalse(firstPrompt.contains("agent.current_weather"))
+    }
+
+    @Test
+    fun shellDateAliasUsesTheRealLocalTimeTool() {
+        val timeTool = AgentToolDescriptor(
+            id = "agent.current_local_time",
+            title = "Текущее местное время",
+            description = "Возвращает точное время устройства",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 16))
+            )
+        )
+        var routedId: String? = null
+        var routedInput: String? = null
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Время получено."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Время проверено."}"""
+                        else -> """<tool_call>
+<function=tool_calls>
+<parameter=tool_name>
+shell
+</parameter>
+<parameter=arguments>
+{"command":"date"}
+</parameter"""
+                    }
+                },
+                tools = listOf(timeTool),
+                executeTool = { request ->
+                    routedId = request.toolId
+                    routedInput = request.input
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "12:34:56")
+                    )
+                }
+            ).run("Узнай текущее время через shell.")
+        }
+
+        assertEquals("agent.current_local_time", routedId)
+        assertTrue(routedInput.orEmpty().contains("\"query\""))
+        assertTrue(report.observations.single().contains("12:34:56"))
     }
 
     @Test

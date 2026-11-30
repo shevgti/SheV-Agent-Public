@@ -9,6 +9,7 @@ import com.shev.agent.tools.AgentToolDescriptor
  * Each specialist has a bounded role and capability allowlist. Tool execution is
  * delegated to the host executor; the model never receives raw Android permissions.
  */
+@Deprecated("Legacy unused specialist orchestrator. Production MegaAgent uses MegaAgentHarness as its single tool-routing harness.")
 internal class BonsaiAgentTeam(
     private val backend: BonsaiNativeBackend,
     private val toolDescriptors: List<AgentToolDescriptor> = emptyList(),

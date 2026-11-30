@@ -4,12 +4,32 @@ import java.io.Closeable
 import java.io.File
 
 /** Owns one loaded native Bonsai model. Calls are serialized across all specialist roles. */
-internal class BonsaiNativeBackend private constructor(private var handle: Long) : Closeable, BonsaiHarnessModel {
+internal class BonsaiNativeBackend private constructor(
+    private var handle: Long,
+    private val modelFile: File,
+    override val contextSize: Int,
+    private val threads: Int
+) : Closeable, BonsaiHarnessModel {
     val accelerationStatus: String
         @Synchronized get() {
             check(handle != 0L) { "Bonsai backend is closed." }
             return BonsaiJni.nativeRuntimeInfo(handle)
         }
+
+    fun modelInfo(): String {
+        check(handle != 0L) { "Bonsai backend is closed." }
+        return buildString {
+            appendLine("Модель: Ternary Bonsai 2 4B (GGUF Q2_0).")
+            appendLine("Репозиторий: ${BonsaiInstallManager.MODEL_REPOSITORY}.")
+            appendLine("Revision: ${BonsaiInstallManager.MODEL_REVISION}.")
+            appendLine("Файл: ${modelFile.name}; размер: ${modelFile.length()} байт.")
+            appendLine("Контекст runtime: ${contextSize} токенов.")
+            appendLine("Потоки CPU: ${threads}.")
+            appendLine("Sampler: temperature=1.0, top_p=0.95, top_k=20, min_p=0.05, repetition_penalty=1.0.")
+            appendLine("Лимит MegaAgent Harness: ${(contextSize / 4).coerceAtMost(1_536)} токенов на вызов; нативный предел: ${(contextSize / 2).coerceAtMost(2_048)} токенов.")
+            appendLine("Ускорение: ${accelerationStatus}.")
+        }.trim()
+    }
 
     fun generate(prompt: String): String = generate(prompt, 256)
 
@@ -19,7 +39,7 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
         require(prompt.isNotBlank())
         // Qwen3.5 chat format: separate system/user roles and explicitly disable
         // thinking with the empty think block used by the official chat template.
-        val chatPrompt = "<|im_start|>system\nТы — MegaAgent, локальный ИИ-агент на Bonsai. Отвечай по-русски, естественно и прямо. Выполняй доступные действия через host-инструменты, не выдумывай результаты. Не выводи внутренние рассуждения или содержимое блока think.\n<|im_end|>\n" +
+        val chatPrompt = "<|im_start|>system\nТы — MegaAgent, универсальный помощник на локальной модели Ternary Bonsai 2 4B. Отвечай на языке пользователя, естественно и прямо. Выполняй доступные действия через host-инструменты, не выдумывай результаты. Виджеты показывай или изменяй только по прямому запросу пользователя; не спрашивай о виджетах по умолчанию. Не выводи внутренние рассуждения или содержимое блока think.\n<|im_end|>\n" +
             "<|im_start|>user\n$prompt<|im_end|>\n" +
             "<|im_start|>assistant\n<think>\n\n</think>\n\n"
         val raw = BonsaiJni.nativeGenerate(handle, chatPrompt, maxTokens.coerceIn(1, 2048))
@@ -42,7 +62,7 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
         @Volatile private var librariesLoaded = false
 
         @Synchronized
-        fun load(runtimeLibDirectory: File, modelFile: File, contextSize: Int = 2048): BonsaiNativeBackend {
+        fun load(runtimeLibDirectory: File, modelFile: File, contextSize: Int = 4096): BonsaiNativeBackend {
             require(modelFile.isFile) { "Файл Bonsai GGUF не найден." }
             require(contextSize in 512..8192) { "Недопустимый размер контекста." }
             if (!librariesLoaded) {
@@ -56,7 +76,7 @@ internal class BonsaiNativeBackend private constructor(private var handle: Long)
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
             val nativeHandle = BonsaiJni.nativeLoad(modelFile.absolutePath, runtimeLibDirectory.absolutePath, contextSize, threads)
             check(nativeHandle != 0L) { "llama.cpp не смог загрузить Bonsai GGUF." }
-            return BonsaiNativeBackend(nativeHandle)
+            return BonsaiNativeBackend(nativeHandle, modelFile, contextSize, threads)
         }
     }
 }

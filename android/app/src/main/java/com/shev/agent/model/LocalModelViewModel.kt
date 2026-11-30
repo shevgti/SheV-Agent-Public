@@ -756,19 +756,32 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         check(!memoryInfo.lowMemory && memoryInfo.availMem >= minimumFreeMemory) {
             "Для запуска Bonsai нужно около 5 ГБ свободной оперативной памяти. Сейчас доступно ${memoryInfo.availMem / (1024L * 1024L * 1024L)} ГБ."
         }
-        val backend = BonsaiNativeBackend.load(
-            bonsaiInstaller.installedRuntimeLibDirectory(),
-            bonsaiInstaller.installedModelFile(),
-            contextSize = 2048
-        )
-        try {
-            val smoke = backend.generate("Ответь одним словом: готов", 16)
-            check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации." }
-        } catch (failure: Exception) {
-            backend.close()
-            throw failure
+        fun loadAndSmokeTest(contextSize: Int): BonsaiNativeBackend {
+            val backend = BonsaiNativeBackend.load(
+                bonsaiInstaller.installedRuntimeLibDirectory(),
+                bonsaiInstaller.installedModelFile(),
+                contextSize = contextSize
+            )
+            try {
+                val smoke = backend.generate("Ответь одним словом: готов", 16)
+                check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации при контексте $contextSize." }
+                return backend
+            } catch (failure: Exception) {
+                backend.close()
+                throw failure
+            }
         }
-        return backend
+
+        return try {
+            loadAndSmokeTest(4096)
+        } catch (expandedFailure: Exception) {
+            try {
+                loadAndSmokeTest(2048)
+            } catch (fallbackFailure: Exception) {
+                fallbackFailure.addSuppressed(expandedFailure)
+                throw fallbackFailure
+            }
+        }
     }
 
     fun launchBonsai() {
@@ -828,6 +841,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private fun requiresBonsaiTools(message: String): Boolean {
         val text = message.lowercase()
         return listOf(
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
+            "самодиагностика", "самовосстановление", "самоулучшение", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
             "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
             "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
             "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
@@ -2134,6 +2149,80 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = "agent.model_info",
+                    title = "Информация о модели",
+                    description = "Возвращает фактическую модель Bonsai, ревизию, размер файла, контекст, sampler и тип ускорения из загруженного runtime",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 32))
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = "agent.memory_search",
+                    title = "Поиск по памяти",
+                    description = "Ищет совпадения в последних завершённых сообщениях локальной зашифрованной истории; возвращает только расшифрованные совпадения по запросу пользователя",
+                    capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 200))
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = "agent.sandbox",
+                    title = "Изолированная песочница файлов",
+                    description = "Выполняет только pwd/list/read_file/write_file внутри приватной папки приложения; запись создаёт новый файл и проверяет чтение обратно; произвольный shell-код запрещён",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16, allowedValues = setOf("pwd", "list", "read_file", "write_file")),
+                            ToolInputField("path", ToolInputType.STRING, required = false, maxLength = 240),
+                            ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 7_600)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = "agent.self_heal",
+                    title = "Самодиагностика и восстановление",
+                    description = "Проверяет активный Bonsai runtime и при ошибке пробует безопасно перезагрузить локальную модель без изменения файлов пользователя",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 100))
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = "agent.self_improve",
+                    title = "Проверка качества и улучшений",
+                    description = "Запускает шесть локальных проверок Bonsai и возвращает измеренные сбои и рекомендации; не меняет веса модели и не переписывает код приложения",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 100))
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = "agent.cli_hub",
+                    title = "Локальный CLI Hub",
+                    description = "Маршрутизатор команд MegaAgent: status, list, find_tools и load_tool. Не запускает произвольный shell-код",
+                    capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 32, allowedValues = setOf("status", "list", "find_tools", "load_tool")),
+                            ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 200),
+                            ToolInputField("toolId", ToolInputType.STRING, required = false, maxLength = 64)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = SheVAgentAdkTools.CURRENT_TIME_TOOL_ID,
                     title = "Текущее местное время",
                     description = "Возвращает фактические дату, время и часовой пояс устройства",
@@ -2374,6 +2463,100 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 SheVAgentAdkTools.TOOL_ID to AgentTool {
                     AgentToolResult(true, registry.list().joinToString("\n") { tool -> "${tool.id} | ${tool.title} | ${tool.capabilities.joinToString { it.name }} | ${tool.description} | input: ${tool.inputSchema?.describe() ?: "schema unavailable"}" })
                 },
+                "agent.model_info" to AgentTool { _ ->
+                    val activeModel = bonsaiBackend
+                    if (activeModel == null) {
+                        AgentToolResult(false, "Локальная модель Bonsai сейчас не загружена в память.", "MODEL_NOT_LOADED")
+                    } else {
+                        AgentToolResult(true, activeModel.modelInfo())
+                    }
+                },
+                "agent.sandbox" to AgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val command = payload?.get("command")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val path = payload?.get("path")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val content = payload?.get("content")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    try {
+                        val sandbox = com.shev.agent.device.MegaAgentSandbox(
+                            java.io.File(getApplication<Application>().filesDir, "megaagent-sandbox")
+                        )
+                        AgentToolResult(true, sandbox.execute(command, path, content))
+                    } catch (failure: Exception) {
+                        AgentToolResult(false, failure.message ?: "Операция песочницы не выполнена.", "SANDBOX_OPERATION_FAILED")
+                    }
+                },
+                "agent.self_heal" to AgentTool { _ ->
+                    val active = bonsaiBackend
+                    if (active == null) {
+                        AgentToolResult(false, "Bonsai runtime не загружен; запусти модель перед самодиагностикой.", "MODEL_NOT_LOADED")
+                    } else {
+                        try {
+                            val smoke = active.generate("Ответь одним словом: ГОТОВ", 16)
+                            check(smoke.isNotBlank()) { "Проверочный запрос вернул пустой ответ." }
+                            AgentToolResult(true, "Самодиагностика пройдена. Bonsai runtime отвечает. Восстановление не требовалось.\n${active.modelInfo()}")
+                        } catch (failure: Exception) {
+                            runCatching { active.close() }
+                            bonsaiBackend = null
+                            try {
+                                val restored = loadAndVerifyBonsai()
+                                bonsaiBackend = restored
+                                AgentToolResult(true, "Первичный runtime завершился ошибкой; локальная модель повторно загружена.\n${restored.modelInfo()}")
+                            } catch (recoveryFailure: Exception) {
+                                AgentToolResult(false, "Самовосстановление не удалось: ${recoveryFailure.message ?: recoveryFailure.javaClass.simpleName}", "SELF_HEAL_FAILED")
+                            }
+                        }
+                    }
+                },
+                "agent.self_improve" to AgentTool { _ ->
+                    val active = bonsaiBackend
+                    if (active == null) {
+                        AgentToolResult(false, "Bonsai runtime не загружен; проверка качества невозможна.", "MODEL_NOT_LOADED")
+                    } else {
+                        val report = BonsaiModelHarness.run(active)
+                        AgentToolResult(
+                            true,
+                            report.toRussianSummary() + "\nПроверка измеряет качество ответов. Она не переобучает веса и не изменяет код приложения."
+                        )
+                    }
+                },
+                "agent.cli_hub" to AgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val command = payload?.get("command")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val query = payload?.get("query")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val toolId = payload?.get("toolId")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val available = toolExecutor?.availableTools().orEmpty()
+                    when (command) {
+                        "status" -> AgentToolResult(
+                            true,
+                            "MegaAgent активен. Модель: ${if (bonsaiBackend != null) "загружена" else "не загружена"}. " +
+                                (bonsaiBackend?.modelInfo() ?: "Runtime недоступен.") +
+                                "\nРабочая папка и разрешения проверяются отдельно при каждом действии."
+                        )
+                        "list" -> AgentToolResult(
+                            true,
+                            available.joinToString("\n") { "${it.id} | ${it.title} | ${it.capabilities.joinToString { cap -> cap.name }}" }
+                        )
+                        "find_tools" -> {
+                            val matches = available.filter {
+                                query.isBlank() || listOf(it.id, it.title, it.description).any { value -> value.contains(query, ignoreCase = true) }
+                            }
+                            AgentToolResult(
+                                true,
+                                if (matches.isEmpty()) "Инструменты по запросу «$query» не найдены."
+                                else matches.joinToString("\n") { "${it.id} | ${it.title} | capabilities=${it.capabilities.joinToString { cap -> cap.name }} | schema=${it.inputSchema?.describe()}" }
+                            )
+                        }
+                        "load_tool" -> {
+                            val descriptor = available.firstOrNull { it.id == toolId }
+                            if (descriptor == null) {
+                                AgentToolResult(false, "Инструмент '$toolId' не найден среди реально зарегистрированных обработчиков.", "TOOL_NOT_FOUND")
+                            } else {
+                                AgentToolResult(true, "Инструмент найден и доступен в текущем host allowlist. Контракт: ${descriptor.id} | ${descriptor.description} | capabilities=${descriptor.capabilities.joinToString { it.name }} | schema=${descriptor.inputSchema?.describe()}")
+                            }
+                        }
+                        else -> AgentToolResult(false, "Неизвестная команда CLI Hub. Разрешены status, list, find_tools, load_tool.", "UNKNOWN_CLI_COMMAND")
+                    }
+                },
                 SheVAgentAdkTools.CURRENT_TIME_TOOL_ID to currentTimeHandler,
                 SheVAgentAdkTools.LIST_WORKSPACE_FILES_ID to AgentTool { input ->
                     val query = runCatching { JsonParser.parseString(input).asJsonObject.get("query")?.asString.orEmpty() }.getOrDefault("")
@@ -2443,6 +2626,42 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 }
             ),
             suspendingHandlers = mapOf(
+                "agent.memory_search" to SuspendingAgentTool { input ->
+                    val query = runCatching { JsonParser.parseString(input).asJsonObject.get("query")?.asString.orEmpty() }
+                        .getOrDefault("")
+                        .trim()
+                    if (query.isBlank()) {
+                        AgentToolResult(false, "Укажи, что именно искать в локальной памяти.", "QUERY_REQUIRED")
+                    } else {
+                        val matches = dao.getRecentCompletedConversationMessages(120)
+                            .asReversed()
+                            .mapNotNull { message ->
+                                val plaintext = runCatching { LocalMessageCipher.decrypt(message.content) }.getOrNull()
+                                    ?: return@mapNotNull null
+                                if (plaintext.contains(query, ignoreCase = true)) {
+                                    val role = if (message.role == ConversationContextBuilder.ROLE_USER) "Пользователь" else "MegaAgent"
+                                    "$role · ${java.time.Instant.ofEpochMilli(message.createdAtEpochMillis)}\n${plaintext.take(900)}"
+                                } else null
+                            }
+                            .takeLast(8)
+                        val relevantSkills = skillLibrary.retrieveFor(query, limit = 5)
+                            .map { skill -> "Навык: ${skill.title}\n${skill.summary}\n${skill.instructions.take(700)}" }
+                        val resultSections = buildList {
+                            if (matches.isNotEmpty()) {
+                                add("Совпадения в последних 120 сообщениях (${matches.size}):\n" + matches.joinToString("\n\n"))
+                            }
+                            if (relevantSkills.isNotEmpty()) {
+                                add("Релевантные проверенные навыки (не более пяти):\n" + relevantSkills.joinToString("\n\n"))
+                            }
+                        }
+                        AgentToolResult(
+                            true,
+                            resultSections.joinToString("\n\n").ifBlank {
+                                "В последних 120 завершённых сообщениях и проверенной библиотеке навыков совпадений по запросу «$query» не найдено."
+                            }
+                        )
+                    }
+                },
                 SheVAgentAdkTools.CREATE_TASK_DRAFT_ID to taskDraftHandler,
                 SheVAgentAdkTools.SAVE_SKILL_DRAFT_TOOL_ID to skillDraftHandler,
                 SheVAgentAdkTools.OPEN_GALLERY_TOOL_ID to SuspendingAgentTool { requestGallerySelection() },
