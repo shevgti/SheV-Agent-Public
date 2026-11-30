@@ -2344,8 +2344,14 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     capabilities = setOf(AgentCapability.ANALYZE_DATA),
                     inputSchema = ToolInputSchema(
                         listOf(
-                            ToolInputField("action", ToolInputType.STRING, required = true, maxLength = 20, allowedValues = setOf("back", "home", "recents", "click_text")),
-                            ToolInputField("visibleText", ToolInputType.STRING, required = false, maxLength = 160)
+                            ToolInputField("action", ToolInputType.STRING, required = true, maxLength = 20, allowedValues = setOf("back", "home", "recents", "click_text", "tap", "swipe", "type_text")),
+                            ToolInputField("visibleText", ToolInputType.STRING, required = false, maxLength = 160),
+                            ToolInputField("x", ToolInputType.NUMBER, required = false),
+                            ToolInputField("y", ToolInputType.NUMBER, required = false),
+                            ToolInputField("endX", ToolInputType.NUMBER, required = false),
+                            ToolInputField("endY", ToolInputType.NUMBER, required = false),
+                            ToolInputField("durationMs", ToolInputType.NUMBER, required = false),
+                            ToolInputField("text", ToolInputType.STRING, required = false, maxLength = 2_000)
                         )
                     )
                 )
@@ -2589,10 +2595,24 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
                     val action = payload?.get("action")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().trim().lowercase()
                     val visibleText = payload?.get("visibleText")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-                    if (action !in setOf("back", "home", "recents", "click_text")) {
-                        AgentToolResult(false, "Недопустимое действие. Разрешены back, home, recents, click_text.", "INVALID_ACTION")
-                    } else if (action == "click_text" && visibleText.isBlank()) {
-                        AgentToolResult(false, "Для click_text укажи видимую надпись элемента.", "VISIBLE_TEXT_REQUIRED")
+                    val x = payload?.get("x")?.takeIf { it.isJsonPrimitive }?.asFloat
+                    val y = payload?.get("y")?.takeIf { it.isJsonPrimitive }?.asFloat
+                    val endX = payload?.get("endX")?.takeIf { it.isJsonPrimitive }?.asFloat
+                    val endY = payload?.get("endY")?.takeIf { it.isJsonPrimitive }?.asFloat
+                    val durationMs = payload?.get("durationMs")?.takeIf { it.isJsonPrimitive }?.asLong ?: 350L
+                    val text = payload?.get("text")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val argumentsValid = when (action) {
+                        "click_text" -> visibleText.isNotBlank()
+                        "tap" -> x != null && y != null && x >= 0f && y >= 0f
+                        "swipe" -> x != null && y != null && endX != null && endY != null &&
+                            listOf(x, y, endX, endY).all { it >= 0f } && durationMs in 80L..2_000L
+                        "type_text" -> text.isNotEmpty() && text.length <= 2_000
+                        else -> true
+                    }
+                    if (action !in setOf("back", "home", "recents", "click_text", "tap", "swipe", "type_text")) {
+                        AgentToolResult(false, "Недопустимое действие.", "INVALID_ACTION")
+                    } else if (!argumentsValid) {
+                        AgentToolResult(false, "Не хватает корректных параметров для действия $action.", "INVALID_ACTION_ARGUMENTS")
                     } else if (!com.shev.agent.device.MegaAgentAccessibilityService.isEnabled()) {
                         AgentToolResult(false, "Включи службу MegaAgent в Android → Специальные возможности.", "ACCESSIBILITY_DISABLED")
                     } else {
@@ -2601,6 +2621,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             "home" -> com.shev.agent.device.MegaAgentAccessibilityService.home()
                             "recents" -> com.shev.agent.device.MegaAgentAccessibilityService.recents()
                             "click_text" -> com.shev.agent.device.MegaAgentAccessibilityService.clickText(visibleText)
+                            "tap" -> com.shev.agent.device.MegaAgentAccessibilityService.tap(x!!, y!!)
+                            "swipe" -> com.shev.agent.device.MegaAgentAccessibilityService.swipe(x!!, y!!, endX!!, endY!!, durationMs)
+                            "type_text" -> com.shev.agent.device.MegaAgentAccessibilityService.typeText(text)
                             else -> false
                         }
                         if (performed) AgentToolResult(true, "Android подтвердил выполнение действия: $action.")
