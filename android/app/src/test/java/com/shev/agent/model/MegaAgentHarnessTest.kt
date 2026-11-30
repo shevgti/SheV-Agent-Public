@@ -349,7 +349,7 @@ read
                     ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16,
                         allowedValues = setOf("pwd", "list", "read_file", "write_file")),
                     ToolInputField("path", ToolInputType.STRING, required = false, maxLength = 240),
-                    ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 512 * 1024)
+                    ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 7_600)
                 )
             )
         )
