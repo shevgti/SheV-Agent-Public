@@ -481,6 +481,42 @@ shell
     }
 
     @Test
+    fun deviceControlPromptUsesObservePlanActVerifyAndOnlyCoreTools() {
+        val planTool = AgentToolDescriptor(
+            id = "agent.plan_task",
+            title = "Планирование задачи",
+            description = "Планирует от одного до восьми шагов",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("task", ToolInputType.STRING), ToolInputField("steps", ToolInputType.STRING))
+            )
+        )
+        val screenTool = AgentToolDescriptor(
+            id = "device.inspect_visible_screen",
+            title = "Осмотр экрана",
+            description = "Читает видимую иерархию Accessibility",
+            capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
+            inputSchema = ToolInputSchema(listOf(ToolInputField("query", ToolInputType.STRING, required = false)))
+        )
+        var prompt = ""
+        kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { input, _ ->
+                    prompt = input
+                    """{"action":"final","answer":"Готов помочь."}"""
+                },
+                tools = listOf(planTool, screenTool),
+                executeTool = { error("Для приветствия инструменты не нужны.") }
+            ).run("Привет!")
+        }
+        assertTrue(prompt.contains("device.inspect_visible_screen"))
+        assertTrue(prompt.contains("agent.plan_task"))
+        assertTrue(prompt.contains("→ device.perform_android_action"))
+        assertTrue(prompt.contains("повторный device.inspect_visible_screen"))
+        assertTrue(prompt.contains("не является ADB"))
+    }
+
+    @Test
     fun ordinaryConversationCanReturnWithoutTools() {
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
