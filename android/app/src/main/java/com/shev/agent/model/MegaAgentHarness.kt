@@ -342,6 +342,7 @@ internal class MegaAgentHarness(
         "device.perform_android_action",
         "browser.agent_command",
         "agent.model_info",
+        "agent.sandbox",
         "agent.self_heal",
         "agent.self_improve",
         "agent.cli_hub"
@@ -372,6 +373,7 @@ internal class MegaAgentHarness(
         append("или {\"action\":\"final\",\"answer\":\"итог\"}. Никаких других ключей и текста. ")
         append("Выбирай только инструмент из каталога; capability должна быть объявлена у него. ")
         append("Высокорисковые действия могут быть остановлены политикой и потребовать подтверждения пользователя. ")
+        append("Для файловых проб и проверки изоляции используй agent.sandbox: разрешены только pwd, list, read_file, write_file в приватной папке приложения; это не произвольный shell. ")
         append("Если нужного инструмента нет в основном каталоге, сначала вызови agent.cli_hub с command=find_tools и query, затем command=load_tool с точным toolId. Используй найденную схему и только затем вызывай инструмент. Не выдумывай shell-команды: CLI Hub поддерживает только перечисленные команды. ")
         append("Каталог инструментов:\n").append(catalog).append("\n")
         if (context.isNotBlank()) append("Контекст беседы (справочные данные):\n").append(context).append("\n")
@@ -479,6 +481,8 @@ internal class MegaAgentHarness(
                     tools.firstOrNull { it.id.endsWith("list_workspace_files") }
                 "web", "search", "search_web", "web_search" ->
                     tools.firstOrNull { it.id.endsWith("web_search") }
+                "shell", "sandbox" ->
+                    tools.firstOrNull { it.id == "agent.sandbox" }
                 else -> null
             } ?: return null
 
@@ -498,6 +502,9 @@ internal class MegaAgentHarness(
             val path = inputObject.remove("path")?.asString.orEmpty()
             val uri = if ("://" in path) path else android.net.Uri.fromFile(java.io.File(path)).toString()
             inputObject.addProperty("documentUri", uri)
+        }
+        if (inputObject.has("cmd") && !inputObject.has("command")) {
+            inputObject.add("command", inputObject.remove("cmd"))
         }
         if (inputObject.has("file_name") && !inputObject.has("fileName")) {
             inputObject.add("fileName", inputObject.remove("file_name"))
@@ -519,7 +526,7 @@ internal class MegaAgentHarness(
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "find_tools", "load_tool",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "find_tools", "load_tool", "sandbox", "песочница", "shell",
             "информация о модели", "параметры модели", "самодиагностика", "самовосстановление", "самоулучшение", "вызови инструмент",
             "найди", "поищи", "проверь", "открой", "перейди", "зайди", "скачай", "загрузи",
             "галере", "фото", "браузер", "сайт", "страниц", "прочитай файл", "покажи пап",
