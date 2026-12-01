@@ -969,9 +969,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         val runAllowlist = descriptors.mapTo(linkedSetOf()) { it.id }
                         activeExecutor.executeSuspendingForAgent(runAllowlist, request, activeContext)
                     },
-                    // Keep the full tool/reasoning budget for real work, but don't let a
-                    // greeting or short conversational turn generate up to 1024 tokens.
-                    limits = MegaAgentHarness.Limits(maxTokensPerCall = if (needsTools) 2_048 else 1_024)
+                    // Short chat turns should return promptly; tool workflows retain
+                    // enough output budget for structured calls and bounded repair.
+                    limits = MegaAgentHarness.Limits(maxTokensPerCall = if (needsTools) 1_024 else 256)
                 )
                 val answer = harness.run(
                     request = message,
