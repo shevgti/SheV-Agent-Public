@@ -11,9 +11,9 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 
 internal object MegaAgentTokenBudgets {
-    const val DEFAULT = 512
-    const val CHAT = 256
-    const val TOOL_WORKFLOW = 1_024
+    const val DEFAULT = 2_048
+    const val CHAT = 1_024
+    const val TOOL_WORKFLOW = 2_048
 }
 
 /**
@@ -293,7 +293,7 @@ internal class MegaAgentHarness(
         var callsUsed = modelCalls
         val hardBlocked = blockedReason != null
         val answer = if (!hardBlocked && callsUsed < limits.maxModelCalls) {
-            val raw = model.generate(boundPrompt(prompt), minOf(512, effectivePerCallTokenBudget)).trim()
+            val raw = model.generate(boundPrompt(prompt), effectivePerCallTokenBudget).trim()
             callsUsed++
             when (val parsed = parseDecision(raw)) {
                 is Decision.Final -> parsed.answer
@@ -337,7 +337,7 @@ internal class MegaAgentHarness(
     }
 
     private val effectivePerCallTokenBudget: Int
-        get() = minOf(limits.maxTokensPerCall, (model.contextSize / 2).coerceAtLeast(64))
+        get() = minOf(limits.maxTokensPerCall, (model.contextSize - 1).coerceAtLeast(64))
 
     /**
      * Keep the beginning (system rules/catalog) and end (latest task/evidence) when
