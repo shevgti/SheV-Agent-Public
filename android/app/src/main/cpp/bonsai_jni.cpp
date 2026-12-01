@@ -178,7 +178,6 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         }
     }
     llama_sampler_free(sampler);
-    llama_free(context);
     if (status != 0) {
         throw_java(env, "Ошибка декодирования Bonsai.");
         return nullptr;
