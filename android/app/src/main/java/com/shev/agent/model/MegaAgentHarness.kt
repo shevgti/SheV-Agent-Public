@@ -1,11 +1,5 @@
 package com.shev.agent.model
 
-internal object MegaAgentTokenBudgets {
-    const val DEFAULT = 512
-    const val CHAT = 256
-    const val TOOL_WORKFLOW = 1_024
-}
-
 import com.google.gson.JsonParser
 import com.shev.agent.AgentCapability
 import com.shev.agent.tools.AgentToolDescriptor
@@ -15,6 +9,12 @@ import com.shev.agent.tools.AgentToolRequest
 import com.shev.agent.tools.AgentToolResult
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
+
+internal object MegaAgentTokenBudgets {
+    const val DEFAULT = 512
+    const val CHAT = 256
+    const val TOOL_WORKFLOW = 1_024
+}
 
 /**
  * MegaAgent's own execution harness for Bonsai 4B.
