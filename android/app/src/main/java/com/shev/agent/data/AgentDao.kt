@@ -209,6 +209,9 @@ interface AgentDao {
     @Query("SELECT * FROM conversation_messages WHERE status = 'complete' AND role IN ('user', 'assistant') ORDER BY createdAtEpochMillis DESC, id DESC LIMIT :limit")
     suspend fun getRecentCompletedConversationMessages(limit: Int): List<ConversationMessageEntity>
 
+    @Query("SELECT * FROM conversation_messages WHERE status = 'complete' AND role IN ('user', 'assistant') ORDER BY createdAtEpochMillis ASC, id ASC")
+    suspend fun getAllCompletedConversationMessages(): List<ConversationMessageEntity>
+
     @Query("SELECT * FROM conversation_messages ORDER BY createdAtEpochMillis ASC, id ASC LIMIT :limit OFFSET :offset")
     suspend fun getConversationMessagesPage(limit: Int, offset: Int): List<ConversationMessageEntity>
 
