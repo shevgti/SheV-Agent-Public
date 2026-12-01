@@ -171,7 +171,7 @@ class AgentPlanExecutionEngine(
     }
 
     companion object {
-        const val DEFAULT_MAX_OUTPUT_CHARS = 12_000
-        const val MAX_ALLOWED_OUTPUT_CHARS = 32_000
+        const val DEFAULT_MAX_OUTPUT_CHARS = Int.MAX_VALUE
+        const val MAX_ALLOWED_OUTPUT_CHARS = Int.MAX_VALUE
     }
 }
