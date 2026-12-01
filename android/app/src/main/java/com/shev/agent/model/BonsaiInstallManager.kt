@@ -36,17 +36,11 @@ class BonsaiInstallManager(context: Context) {
     }
 
     suspend fun isRuntimeInstalled() = withContext(Dispatchers.IO) {
-        Build.SUPPORTED_ABIS.any { it == "arm64-v8a" } &&
-            listOf(
-                "libc++_shared.so",
-                "libOpenCL.so",
-                "libggml-opencl.so",
-                "libggml-base.so",
-                "libggml-cpu.so",
-                "libggml.so",
-                "libllama.so",
-                "libbonsai_jni.so"
-            ).all { File(installedRuntimeLibDirectory(), it).isFile }
+        val abi = Build.SUPPORTED_ABIS.firstOrNull { it in SUPPORTED_RUNTIME_ABIS }
+            ?: return@withContext false
+        val requiredLibraries = CORE_RUNTIME_LIBRARIES +
+            if (abi == "arm64-v8a") OPENCL_RUNTIME_LIBRARIES else emptyList()
+        requiredLibraries.all { File(installedRuntimeLibDirectory(), it).isFile }
     }
 
     suspend fun installModel(onProgress: (Progress) -> Unit = {}): File = withContext(Dispatchers.IO) {
@@ -73,12 +67,11 @@ class BonsaiInstallManager(context: Context) {
 
     /** The native inference engine ships inside the APK; only the GGUF is downloaded. */
     suspend fun installRuntime(onProgress: (Progress) -> Unit = {}): File = withContext(Dispatchers.IO) {
-        require(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }) {
-            "Встроенный Bonsai runtime поддерживает только Android ARM64."
-        }
+        val abi = Build.SUPPORTED_ABIS.firstOrNull { it in SUPPORTED_RUNTIME_ABIS }
+            ?: error("Встроенный Bonsai runtime не поддерживает ABI устройства: ${Build.SUPPORTED_ABIS.joinToString()}.")
         val libraryDirectory = installedRuntimeLibDirectory()
         check(isRuntimeInstalled()) {
-            "Встроенный ARM64-движок Bonsai отсутствует в APK. Установи корректную сборку MegaAgent."
+            "Встроенный Bonsai-движок для ABI $abi отсутствует в APK. Установи корректную сборку MegaAgent."
         }
         onProgress(Progress("Встроенный ARM64-движок проверен", 1L, 1L))
         libraryDirectory
@@ -175,5 +168,15 @@ class BonsaiInstallManager(context: Context) {
         const val MIN_MODEL_BYTES = 1_100_000_000L
         const val MAX_MODEL_BYTES = 1_400_000_000L
         const val STORAGE_RESERVE_BYTES = 384_000_000L
+        private val SUPPORTED_RUNTIME_ABIS = setOf("arm64-v8a", "x86_64")
+        private val CORE_RUNTIME_LIBRARIES = listOf(
+            "libc++_shared.so",
+            "libggml-base.so",
+            "libggml-cpu.so",
+            "libggml.so",
+            "libllama.so",
+            "libbonsai_jni.so"
+        )
+        private val OPENCL_RUNTIME_LIBRARIES = listOf("libOpenCL.so", "libggml-opencl.so")
     }
 }
