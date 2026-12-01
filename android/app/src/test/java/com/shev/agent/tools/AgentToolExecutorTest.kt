@@ -124,13 +124,13 @@ class AgentToolExecutorTest {
         assertFalse(result.result?.output?.contains("private detail") == true)
     }
 
-    @Test fun invalidInputLimitIsRejectedAtConstruction() {
-        try {
-            setup(maxInputChars = AgentToolExecutor.MAX_ALLOWED_INPUT_CHARS + 1)
-            fail("Expected invalid limit to be rejected")
-        } catch (_: IllegalArgumentException) {
-            // Expected.
-        }
+    @Test fun inputBudgetCanExceedFormerGlobalCeiling() {
+        val executor = setup(maxInputChars = Int.MAX_VALUE)
+        val result = executor.execute(
+            AgentToolRequest("local.echo", AgentCapability.ANALYZE_DATA, """{"text":"hello"}"""),
+            lowRiskContext()
+        )
+        assertEquals(AgentToolExecutionStatus.COMPLETED, result.status)
     }
 
     @Test fun strictSchemaRejectsUnknownFieldBeforeHandlerRuns() {
