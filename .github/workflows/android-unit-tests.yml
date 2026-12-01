@@ -127,9 +127,9 @@ jobs:
           retention-days: 14
 
   emulator-agent-integration:
-    name: Real Bonsai inference and tool execution on ARM64 Android emulator
+    name: Real Bonsai inference and tool execution on x86_64 Android emulator
     needs: unit-tests
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -139,10 +139,68 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: Set up Android SDK and ARM64 emulator image
+      - name: Set up Android SDK, NDK and x86_64 emulator
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools emulator system-images;android-35;google_apis;arm64-v8a"
+          packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools ndk;27.2.12479018 emulator system-images;android-35;google_apis;x86_64"
+      - name: Install native build tools
+        run: brew install cmake ninja
+      - name: Build pinned CPU-only Bonsai runtime for Android x86_64 emulator
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          git init prism-llama
+          git -C prism-llama remote add origin https://github.com/PrismML-Eng/llama.cpp.git
+          git -C prism-llama fetch --depth 1 origin 43f31f400c66dd44ce52a044119db77c271fed06
+          git -C prism-llama checkout --detach FETCH_HEAD
+          test "$(git -C prism-llama rev-parse HEAD)" = "43f31f400c66dd44ce52a044119db77c271fed06"
+          cmake -S prism-llama -B build-bonsai-android-x86_64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=x86_64 \
+            -DANDROID_PLATFORM=android-28 \
+            -DBUILD_SHARED_LIBS=ON \
+            -DGGML_CPU_KLEIDIAI=OFF \
+            -DGGML_OPENCL=OFF \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_NATIVE=OFF \
+            -DGGML_OPENMP=OFF \
+            -DGGML_LLAMAFILE=OFF \
+            -DLLAMA_OPENSSL=OFF \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DLLAMA_BUILD_COMMON=OFF \
+            -DLLAMA_BUILD_TOOLS=OFF \
+            -DLLAMA_BUILD_APP=OFF \
+            -DLLAMA_BUILD_MTMD=OFF
+          cmake --build build-bonsai-android-x86_64 --parallel 4
+          LLAMA_SO="$(find build-bonsai-android-x86_64 -name libllama.so -type f -print -quit)"
+          GGML_SO="$(find build-bonsai-android-x86_64 -name libggml.so -type f -print -quit)"
+          GGML_BASE_SO="$(find build-bonsai-android-x86_64 -name libggml-base.so -type f -print -quit)"
+          CPU_BACKEND_SO="$(find build-bonsai-android-x86_64 -name libggml-cpu.so -type f -print -quit)"
+          test -n "$LLAMA_SO" && test -n "$GGML_SO" && test -n "$GGML_BASE_SO" && test -n "$CPU_BACKEND_SO"
+          cmake -S android/app/src/main/cpp -B build-bonsai-jni-x86_64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=x86_64 \
+            -DANDROID_PLATFORM=android-28 \
+            -DLLAMA_SOURCE_DIR="$PWD/prism-llama" \
+            -DLLAMA_LIBRARY="$PWD/$LLAMA_SO" \
+            -DGGML_LIBRARY="$PWD/$GGML_SO" \
+            -DGGML_BASE_LIBRARY="$PWD/$GGML_BASE_SO"
+          cmake --build build-bonsai-jni-x86_64 --parallel 4
+          JNI_SO="$(find build-bonsai-jni-x86_64 -name libbonsai_jni.so -type f -print -quit)"
+          test -n "$JNI_SO"
+          OUT="android/app/src/main/jniLibs/x86_64"
+          mkdir -p "$OUT"
+          install -m 0644 "$NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so" "$OUT/libc++_shared.so"
+          install -m 0644 "$LLAMA_SO" "$OUT/libllama.so"
+          install -m 0644 "$GGML_SO" "$OUT/libggml.so"
+          install -m 0644 "$GGML_BASE_SO" "$OUT/libggml-base.so"
+          install -m 0644 "$CPU_BACKEND_SO" "$OUT/libggml-cpu.so"
+          install -m 0644 "$JNI_SO" "$OUT/libbonsai_jni.so"
+          file "$OUT"/*.so
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -152,12 +210,12 @@ jobs:
         with:
           api-level: 35
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_2
-          cores: 3
-          emulator-options: "-no-window -no-audio -no-boot-anim -memory 5120 -partition-size 8192"
+          cores: 4
+          emulator-options: "-no-window -no-audio -no-boot-anim -memory 8192 -partition-size 8192"
           disable-animations: true
           emulator-boot-timeout: 900
           script: |
-            test "$(adb shell getprop ro.product.cpu.abi | tr -d '\\r')" = "arm64-v8a"
+            test "$(adb shell getprop ro.product.cpu.abi | tr -d '\\r')" = "x86_64"
             gradle --no-daemon connectedDebugAndroidTest --stacktrace
