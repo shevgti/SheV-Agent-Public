@@ -312,6 +312,49 @@ read
     }
 
     @Test
+    fun executesRawFindToolsJsonInsteadOfReturningItAsAssistantText() {
+        val cliTool = AgentToolDescriptor(
+            id = "agent.cli_hub",
+            title = "Локальный CLI Hub",
+            description = "Ищет зарегистрированные инструменты",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(
+                    ToolInputField("command", ToolInputType.STRING, maxLength = 32),
+                    ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 200)
+                )
+            )
+        )
+        var executed = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Каталог инструментов проверен."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Инструмент поиска вызван."}"""
+                        else ->
+                            """{"action":"tool","tool_id":"find_tools","capability":"search","input":{"command":"find_tools","query":"workspace files"}}"""
+                    }
+                },
+                tools = listOf(cliTool),
+                executeTool = {
+                    executed++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Найден инструмент чтения файлов")
+                    )
+                }
+            ).run("Найди инструмент для работы с файлами.")
+        }
+
+        assertEquals(1, executed)
+        assertEquals(1, report.toolCalls)
+        assertFalse(report.answer.contains("\"action\":\"tool\""))
+        assertTrue(report.answer.contains("Инструмент поиска вызван"))
+    }
+
+    @Test
     fun acceptsOpenAiStyleToolCallsEnvelope() {
         var executed = 0
         val report = kotlinx.coroutines.runBlocking {
