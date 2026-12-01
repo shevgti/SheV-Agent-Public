@@ -1,3 +1,5 @@
+import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
@@ -27,25 +29,55 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
         val archiveName = "bonsai-llama-android-arm64.zip"
         val archive = layout.buildDirectory.file("downloads/$archiveName").get().asFile
         archive.parentFile.mkdirs()
-        if (!archive.isFile) {
-            val url = URI("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName").toURL()
-            val connection = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 30_000
-                readTimeout = 120_000
-                setRequestProperty("User-Agent", "MegaAgent-Android-Build")
+        fun downloadReleaseAsset(url: String, destination: File, timeoutMs: Int) {
+            var lastFailure: IOException? = null
+            repeat(3) { attempt ->
+                destination.delete()
+                val cacheBustedUrl = "$url?download=1&cacheBust=${System.nanoTime()}-$attempt"
+                val connection = (URI(cacheBustedUrl).toURL().openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 30_000
+                    readTimeout = timeoutMs
+                    instanceFollowRedirects = true
+                    useCaches = false
+                    setRequestProperty("User-Agent", "MegaAgent-Android-Build")
+                    setRequestProperty("Accept", "application/octet-stream")
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
+                    setRequestProperty("Pragma", "no-cache")
+                }
+                try {
+                    val status = connection.responseCode
+                    if (status in 200..299) {
+                        connection.inputStream.use { input ->
+                            destination.outputStream().buffered().use { output -> input.copyTo(output) }
+                        }
+                        check(destination.isFile && destination.length() > 0L) {
+                            "GitHub release asset download returned an empty file."
+                        }
+                        return
+                    }
+                    if (status == 618 || status in 500..599) {
+                        lastFailure = IOException("Transient GitHub release asset HTTP $status for $url")
+                        return@repeat
+                    }
+                    error("GitHub release asset request failed with HTTP $status for $url")
+                } catch (failure: IOException) {
+                    lastFailure = failure
+                    if (attempt == 2) throw failure
+                } finally {
+                    connection.disconnect()
+                }
             }
-            connection.getInputStream().use { input ->
-                archive.outputStream().buffered().use { output -> input.copyTo(output) }
-            }
+            destination.delete()
+            throw lastFailure ?: IOException("GitHub release asset download failed after three attempts: $url")
         }
-        val checksumConnection = (URI("https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName.sha256").toURL().openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30_000
-            readTimeout = 30_000
-            setRequestProperty("User-Agent", "MegaAgent-Android-Build")
-        }
-        val expectedSha256 = checksumConnection.inputStream.bufferedReader().use { it.readText() }
+
+        val archiveUrl = "https://github.com/shevgti/SheV-Agent-Public/releases/download/$runtimeTag/$archiveName"
+        if (!archive.isFile) downloadReleaseAsset(archiveUrl, archive, 120_000)
+
+        val checksumFile = File(archive.parentFile, "$archiveName.sha256")
+        downloadReleaseAsset("$archiveUrl.sha256", checksumFile, 30_000)
+        val expectedSha256 = checksumFile.readText()
             .trim().split(Regex("\\s+")).first()
-        checksumConnection.disconnect()
         check(expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) {
             "Pinned OpenCL runtime checksum asset is invalid."
         }
@@ -58,9 +90,23 @@ val prepareBonsaiRuntime = tasks.register("prepareBonsaiRuntime") {
                 digest.update(buffer, 0, count)
             }
         }
-        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        var actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        if (actualSha256 != expectedSha256) {
+            archive.delete()
+            downloadReleaseAsset(archiveUrl, archive, 120_000)
+            val retryDigest = MessageDigest.getInstance("SHA-256")
+            archive.inputStream().buffered().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    retryDigest.update(buffer, 0, count)
+                }
+            }
+            actualSha256 = retryDigest.digest().joinToString("") { "%02x".format(it) }
+        }
         check(actualSha256 == expectedSha256) {
-            "Bonsai OpenCL ARM64 runtime checksum mismatch: $actualSha256"
+            "Bonsai OpenCL ARM64 runtime checksum mismatch after retry: $actualSha256"
         }
         outputDirectory.deleteRecursively()
         val arm64Directory = outputDirectory.resolve("arm64-v8a")

@@ -124,13 +124,33 @@ class AgentToolExecutorTest {
         assertFalse(result.result?.output?.contains("private detail") == true)
     }
 
-    @Test fun invalidInputLimitIsRejectedAtConstruction() {
-        try {
-            setup(maxInputChars = AgentToolExecutor.MAX_ALLOWED_INPUT_CHARS + 1)
-            fail("Expected invalid limit to be rejected")
-        } catch (_: IllegalArgumentException) {
-            // Expected.
+    @Test fun inputBudgetCanExceedFormerGlobalCeiling() {
+        val executor = setup(maxInputChars = Int.MAX_VALUE)
+        val result = executor.execute(
+            AgentToolRequest("local.echo", AgentCapability.ANALYZE_DATA, """{"text":"hello"}"""),
+            lowRiskContext()
+        )
+        assertEquals(AgentToolExecutionStatus.COMPLETED, result.status)
+    }
+
+    @Test fun schemaAcceptsTheDeclared512KiBWorkspaceFilePayload() {
+        val maxLength = ToolInputField.MAX_ALLOWED_LENGTH
+        val schema = ToolInputSchema(
+            listOf(ToolInputField("content", ToolInputType.STRING, maxLength = maxLength))
+        )
+        val payload = "x".repeat(maxLength)
+        assertTrue(schema.validate("""{"content":"$payload"}""").accepted)
+        assertEquals(
+            ToolInputRejection.STRING_TOO_LONG,
+            schema.validate("""{"content":"${payload}x"}""").rejection
+        )
+    }
+
+    @Test fun schemaRejectsFieldLimitsAboveTheFiniteGlobalMaximum() {
+        val result = runCatching {
+            ToolInputField("content", ToolInputType.STRING, maxLength = ToolInputField.MAX_ALLOWED_LENGTH + 1)
         }
+        assertTrue(result.isFailure)
     }
 
     @Test fun strictSchemaRejectsUnknownFieldBeforeHandlerRuns() {

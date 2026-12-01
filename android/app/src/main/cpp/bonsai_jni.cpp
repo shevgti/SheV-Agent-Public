@@ -10,6 +10,7 @@
 
 struct BonsaiHandle {
     llama_model * model = nullptr;
+    llama_context * context = nullptr;
     uint32_t context_size = 2048;
     int threads = 4;
     bool opencl = false;
@@ -115,40 +116,50 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         throw_java(env, "Не удалось токенизировать запрос Bonsai.");
         return nullptr;
     }
-    const int generation_budget = std::clamp(
-        static_cast<int>(max_tokens), 1,
-        std::max(1, static_cast<int>(handle->context_size / 2)));
+    // Preserve the full prompt first. Generation then consumes whatever context
+    // remains; there is no fixed response-token reservation or 2K ceiling.
     const int max_prompt_tokens = std::max(
-        1, static_cast<int>(handle->context_size) - generation_budget - 1);
+        1, static_cast<int>(handle->context_size) - 1);
     if (token_count > max_prompt_tokens) {
         const int drop = token_count - max_prompt_tokens;
         std::move(tokens.begin() + 1 + drop, tokens.begin() + token_count, tokens.begin() + 1);
         token_count = max_prompt_tokens;
     }
 
-    auto context_params = llama_context_default_params();
-    context_params.n_ctx = handle->context_size;
-    context_params.n_batch = std::min<uint32_t>(handle->context_size, std::max<uint32_t>(256, static_cast<uint32_t>(token_count)));
-    context_params.n_ubatch = context_params.n_batch;
-    context_params.n_threads = handle->threads;
-    context_params.n_threads_batch = handle->threads;
-    llama_context * context = llama_init_from_model(handle->model, context_params);
-    if (!context) {
+    // Keep one context/KV allocation alive for the lifetime of the loaded model.
+    // Recreating it for every message caused repeated large allocations and added
+    // avoidable latency to every first token. Clear sequence contents, not buffers.
+    if (!handle->context) {
+        auto context_params = llama_context_default_params();
+        context_params.n_ctx = handle->context_size;
+        // The first smoke-test prompt is short, but later chat prompts can be much longer.
+        // Reserve a full context-sized batch once so reuse never inherits a tiny first batch.
+        context_params.n_batch = handle->context_size;
+        context_params.n_ubatch = std::min<uint32_t>(512, handle->context_size);
+        context_params.n_threads = handle->threads;
+        context_params.n_threads_batch = handle->threads;
+        handle->context = llama_init_from_model(handle->model, context_params);
+    }
+    if (!handle->context) {
         throw_java(env, "Не удалось создать контекст Bonsai. Освободи память или уменьши контекст.");
         return nullptr;
     }
+    llama_context * context = handle->context;
+    llama_memory_clear(llama_get_memory(context), false);
 
     std::string result;
     llama_sampler * sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, 1.0f, 0.0f, 0.0f));
     llama_sampler_chain_add(sampler, llama_sampler_init_top_k(20));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.80f, 1));
-    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.7f));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.95f, 1));
+    llama_sampler_chain_add(sampler, llama_sampler_init_min_p(0.05f, 1));
+    llama_sampler_chain_add(sampler, llama_sampler_init_temp(1.0f));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     int status = llama_decode(context, llama_batch_get_one(tokens.data(), token_count));
     if (status == 0) {
         const int generation_limit = std::max(1, std::min(
-            std::clamp(static_cast<int>(max_tokens), 1, 2048),
+            static_cast<int>(max_tokens),
             static_cast<int>(handle->context_size) - token_count - 1));
         for (int i = 0; i < generation_limit; ++i) {
             const llama_token token = llama_sampler_sample(sampler, context, -1);
@@ -166,7 +177,6 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         }
     }
     llama_sampler_free(sampler);
-    llama_free(context);
     if (status != 0) {
         throw_java(env, "Ошибка декодирования Bonsai.");
         return nullptr;
@@ -185,6 +195,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_shev_agent_model_BonsaiJni_nativeRelease(JNIEnv *, jclass, jlong raw) {
     auto * handle = reinterpret_cast<BonsaiHandle *>(raw);
     if (!handle) return;
+    if (handle->context) llama_free(handle->context);
     if (handle->model) llama_model_free(handle->model);
     delete handle;
 }
