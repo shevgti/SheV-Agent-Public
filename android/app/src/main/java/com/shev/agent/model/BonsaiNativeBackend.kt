@@ -81,14 +81,10 @@ internal class BonsaiNativeBackend private constructor(
             require(modelFile.isFile) { "Файл Bonsai GGUF не найден." }
             require(contextSize in 512..8192) { "Недопустимый размер контекста." }
             if (!librariesLoaded) {
-                listOf("libc++_shared.so", "libggml-base.so", "libggml-cpu.so", "libggml.so", "libllama.so", "libbonsai_jni.so").forEach { name ->
+                listOf("libc++_shared.so", "libOpenCL.so", "libggml-base.so", "libggml-cpu.so", "libggml.so", "libllama.so", "libbonsai_jni.so").forEach { name ->
                     val library = File(runtimeLibDirectory, name)
                     require(library.isFile) { "Не найдена библиотека $name." }
                     System.load(library.absolutePath)
-                }
-                // OpenCL is an optional acceleration backend. The emulator uses CPU-only x86_64.
-                File(runtimeLibDirectory, "libOpenCL.so").takeIf { it.isFile }?.let {
-                    System.load(it.absolutePath)
                 }
                 librariesLoaded = true
             }
