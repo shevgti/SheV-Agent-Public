@@ -370,7 +370,7 @@ internal class MegaAgentHarness(
         // narrowed to relevant tools plus discovery. This preserves context for the task.
         return (relevant + discovery)
             .distinctBy { it.id }
-            .joinToString("\\n") { descriptor ->
+            .joinToString("\n") { descriptor ->
                 val capabilities = descriptor.capabilities.joinToString(",") { it.name }
                 "${descriptor.id} | ${descriptor.title} | capability=$capabilities | schema=${descriptor.inputSchema?.describe() ?: "нет схемы"} | ${descriptor.description}"
             }
