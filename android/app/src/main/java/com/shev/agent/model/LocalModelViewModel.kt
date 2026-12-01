@@ -846,7 +846,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         return listOf(
             "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
             "самодиагностика", "самовосстановление", "самоулучшение", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
-            "поищи", "проверь файл", "проверь сайт", "проверь ссылку", "проверь состояние телефона", "открой", "скачай", "загрузи", "галерея", "фото",
+            "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
             "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
             "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
             "в интернете", "в сети", "погода", "курс валют", "забронируй",
@@ -857,7 +857,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private fun requiresBonsaiTeam(message: String): Boolean {
         val text = message.lowercase()
         return listOf(
-            "разработ", "исслед", "сравн", "исправ", "создай", "спроект",
+            "разработ", "исслед", "сравн", "проверь", "исправ", "создай", "спроект",
             "архитект", "составь план", "проанализ", "найди и", "сделай приложение",
             "проект", "несколько этап"
         ).any { it in text } || message.length >= 320
@@ -968,7 +968,10 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             ?: throw IllegalStateException("Контекст разрешений не инициализирован для обычного диалога.")
                         val runAllowlist = descriptors.mapTo(linkedSetOf()) { it.id }
                         activeExecutor.executeSuspendingForAgent(runAllowlist, request, activeContext)
-                    }
+                    },
+                    // Keep the full tool/reasoning budget for real work, but don't let a
+                    // greeting or short conversational turn generate up to 1024 tokens.
+                    limits = MegaAgentHarness.Limits(maxTokensPerCall = if (needsTools) 1_024 else 256)
                 )
                 val answer = harness.run(
                     request = message,
