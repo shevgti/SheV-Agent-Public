@@ -265,6 +265,53 @@ read
     }
 
     @Test
+    fun acceptsQwenXmlToolCallWithIndividualNamedParameters() {
+        val cliTool = AgentToolDescriptor(
+            id = "agent.cli_hub",
+            title = "Локальный CLI Hub",
+            description = "Ищет зарегистрированные инструменты",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(
+                    ToolInputField("command", ToolInputType.STRING, maxLength = 32),
+                    ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 200)
+                )
+            )
+        )
+        var receivedInput: String? = null
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    when {
+                        "Наблюдения host-инструментов:" in prompt -> "Каталог инструментов проверен."
+                        "Фактические результаты:" in prompt ->
+                            """{"action":"final","answer":"Инструмент вызван и результат получен."}"""
+                        else -> """<tool_call>
+<function=agent.cli_hub>
+<parameter=command>find_tools</parameter>
+<parameter=query>workspace files</parameter>
+</function>
+</tool_call>"""
+                    }
+                },
+                tools = listOf(cliTool),
+                executeTool = { request ->
+                    receivedInput = request.input
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Найден инструмент чтения файлов")
+                    )
+                }
+            ).run("Найди инструмент для работы с файлами.")
+        }
+
+        assertEquals(1, report.toolCalls)
+        assertTrue(receivedInput.orEmpty().contains("\"command\":\"find_tools\""))
+        assertTrue(receivedInput.orEmpty().contains("\"query\":\"workspace files\""))
+        assertTrue(report.observations.single().contains("Найден инструмент чтения файлов"))
+    }
+
+    @Test
     fun acceptsOpenAiStyleToolCallsEnvelope() {
         var executed = 0
         val report = kotlinx.coroutines.runBlocking {
