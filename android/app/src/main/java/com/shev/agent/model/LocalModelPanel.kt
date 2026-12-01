@@ -532,7 +532,6 @@ fun LocalModelPanel(
                 )
             }
         } else {
-            SelectionContainer {
             LazyColumn(
                 state = chatListState,
                 modifier = Modifier.fillMaxSize(),
@@ -554,7 +553,9 @@ fun LocalModelPanel(
                                 color = if (fromUser) Color(0xFF3158C8) else MaterialTheme.colorScheme.surface,
                                 contentColor = if (fromUser) Color.White else MaterialTheme.colorScheme.onSurface
                             ) {
-                                Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                SelectionContainer {
+                                    Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                }
                             }
                             timestamp?.let {
                                 Text(it, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -572,12 +573,13 @@ fun LocalModelPanel(
                                 color = MaterialTheme.colorScheme.surface,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
-                                Text(streaming.substringAfter(":").trim(), modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                SelectionContainer {
+                                    Text(streaming.substringAfter(":").trim(), modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                }
                             }
                         }
                     }
                 }
-            }
             }
         }
 
