@@ -154,8 +154,8 @@ jobs:
           target: google_apis
           arch: arm64-v8a
           profile: pixel_2
-          cores: 4
-          emulator-options: "-no-window -no-audio -no-boot-anim -memory 8192 -partition-size 8192"
+          cores: 3
+          emulator-options: "-no-window -no-audio -no-boot-anim -memory 5120 -partition-size 8192"
           disable-animations: true
           emulator-boot-timeout: 900
           script: |
