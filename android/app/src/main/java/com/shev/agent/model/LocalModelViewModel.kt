@@ -2492,8 +2492,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             .map { it.asString.trim() }
                             .filter { it.isNotBlank() }
                         require(task.isNotBlank()) { "Не указана задача для планирования." }
-                        require(steps.isNotEmpty() && steps.size <= 8) { "План должен содержать от 1 до 8 шагов." }
-                        require(steps.all { it.length <= 240 }) { "Слишком длинный шаг плана." }
+                        require(steps.isNotEmpty()) { "План должен содержать хотя бы один шаг." }
                         AgentToolResult(true, "План задачи: $task\n" + steps.mapIndexed { index, step -> "${index + 1}. $step" }.joinToString("\n"))
                     } catch (failure: Exception) {
                         AgentToolResult(false, failure.message ?: "Не удалось проверить план.", "INVALID_TASK_PLAN")
