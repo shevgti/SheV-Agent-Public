@@ -78,7 +78,7 @@ class BonsaiAgentInferenceSmokeTest {
                     limits = MegaAgentHarness.Limits(
                         maxModelCalls = 8,
                         maxToolSteps = 2,
-                        maxTokensPerCall = 512
+                        maxTokensPerCall = 256
                     )
                 ).run(
                     "Выполни задачу через доступный инструмент agent.current_local_time. " +
