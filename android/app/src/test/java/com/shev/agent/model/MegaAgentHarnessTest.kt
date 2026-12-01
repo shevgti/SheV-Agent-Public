@@ -31,6 +31,38 @@ class MegaAgentHarnessTest {
     )
 
     @Test
+    fun catalogAdvertisesCliHubAndRealSpecialistTools() {
+        val ids = listOf(
+            "agent.cli_hub",
+            "agent.model_info",
+            "agent.self_heal",
+            "agent.self_improve",
+            "agent.current_local_time",
+            "agent.current_weather",
+            "agent.web_search",
+            "device.perform_android_action"
+        )
+        val descriptors = ids.map { id ->
+            AgentToolDescriptor(
+                id = id,
+                title = id,
+                description = "Registered test tool",
+                capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                inputSchema = ToolInputSchema(
+                    listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 200))
+                )
+            )
+        }
+        val catalog = MegaAgentHarness(
+            model = BonsaiHarnessModel { _, _ -> """{"action":"final","answer":"ok"}""" },
+            tools = descriptors,
+            executeTool = { error("Catalog test must not execute tools") }
+        ).buildCatalog()
+
+        ids.forEach { id -> assertTrue("Missing registered tool from catalog: $id", catalog.contains(id)) }
+    }
+
+    @Test
     fun executesOnlyValidatedToolAndPassesObservationToNextModelTurn() {
         var executed = 0
         var sawObservation = false
@@ -398,11 +430,11 @@ shell
     }
 
     @Test
-    fun optionalToolsAreNotInsertedIntoEveryPrompt() {
+    fun registeredToolsAreAvailableToTheModel() {
         val optionalWeather = AgentToolDescriptor(
             id = "agent.current_weather",
             title = "Погода",
-            description = "Необязательный инструмент погоды",
+            description = "Получает фактическую погоду из Open-Meteo",
             capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
             inputSchema = ToolInputSchema(
                 listOf(ToolInputField("city", ToolInputType.STRING, required = true, maxLength = 80))
@@ -411,7 +443,7 @@ shell
         val cliHub = AgentToolDescriptor(
             id = "agent.cli_hub",
             title = "CLI Hub",
-            description = "Находит и загружает необязательные инструменты",
+            description = "Находит и загружает зарегистрированные инструменты",
             capabilities = setOf(AgentCapability.ANALYZE_DATA),
             inputSchema = ToolInputSchema(
                 listOf(ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 32))
@@ -430,7 +462,7 @@ shell
         }
 
         assertTrue(firstPrompt.contains("agent.cli_hub"))
-        assertFalse(firstPrompt.contains("agent.current_weather"))
+        assertTrue(firstPrompt.contains("agent.current_weather"))
     }
 
     @Test

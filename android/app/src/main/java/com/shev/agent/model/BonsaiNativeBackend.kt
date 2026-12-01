@@ -26,12 +26,12 @@ internal class BonsaiNativeBackend private constructor(
             appendLine("Контекст runtime: ${contextSize} токенов.")
             appendLine("Потоки CPU: ${threads}.")
             appendLine("Sampler: temperature=1.0, top_p=0.95, top_k=20, min_p=0.05, repetition_penalty=1.0.")
-            appendLine("Лимит MegaAgent Harness: ${(contextSize / 4).coerceAtMost(1_536)} токенов на вызов; нативный предел: ${(contextSize / 2).coerceAtMost(2_048)} токенов.")
+            appendLine("Максимум генерации за вызов: ${(contextSize - 1).coerceAtMost(4_096)} токенов (ограничен размером контекста и памятью устройства).")
             appendLine("Ускорение: ${accelerationStatus}.")
         }.trim()
     }
 
-    fun generate(prompt: String): String = generate(prompt, 256)
+    fun generate(prompt: String): String = generate(prompt, 1_024)
 
     @Synchronized
     override fun generate(prompt: String, maxTokens: Int): String {
@@ -81,10 +81,14 @@ internal class BonsaiNativeBackend private constructor(
             require(modelFile.isFile) { "Файл Bonsai GGUF не найден." }
             require(contextSize in 512..8192) { "Недопустимый размер контекста." }
             if (!librariesLoaded) {
-                listOf("libc++_shared.so", "libOpenCL.so", "libggml-base.so", "libggml-cpu.so", "libggml.so", "libllama.so", "libbonsai_jni.so").forEach { name ->
+                listOf("libc++_shared.so", "libggml-base.so", "libggml-cpu.so", "libggml.so", "libllama.so", "libbonsai_jni.so").forEach { name ->
                     val library = File(runtimeLibDirectory, name)
                     require(library.isFile) { "Не найдена библиотека $name." }
                     System.load(library.absolutePath)
+                }
+                // OpenCL is an optional acceleration backend. The emulator uses CPU-only x86_64.
+                File(runtimeLibDirectory, "libOpenCL.so").takeIf { it.isFile }?.let {
+                    System.load(it.absolutePath)
                 }
                 librariesLoaded = true
             }
