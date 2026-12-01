@@ -1,4 +1,6 @@
 #include <jni.h>
+#include <android/log.h>
+#include <chrono>
 #include "llama.h"
 #include "ggml-backend.h"
 #include <algorithm>
@@ -126,6 +128,8 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         token_count = max_prompt_tokens;
     }
 
+    using BonsaiClock = std::chrono::steady_clock;
+    const auto context_start = BonsaiClock::now();
     auto context_params = llama_context_default_params();
     context_params.n_ctx = handle->context_size;
     context_params.n_batch = std::min<uint32_t>(handle->context_size, std::max<uint32_t>(256, static_cast<uint32_t>(token_count)));
@@ -133,7 +137,11 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
     context_params.n_threads = handle->threads;
     context_params.n_threads_batch = handle->threads;
     llama_context * context = llama_init_from_model(handle->model, context_params);
+    const auto context_ready = BonsaiClock::now();
     if (!context) {
+        __android_log_print(ANDROID_LOG_ERROR, "MegaAgent-Bonsai",
+            "context_create_failed context=%u prompt_tokens=%d threads=%d opencl=%d",
+            handle->context_size, token_count, handle->threads, handle->opencl ? 1 : 0);
         throw_java(env, "Не удалось создать контекст Bonsai. Освободи память или уменьши контекст.");
         return nullptr;
     }
@@ -147,7 +155,11 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(1.0f));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
+    const auto prefill_start = BonsaiClock::now();
     int status = llama_decode(context, llama_batch_get_one(tokens.data(), token_count));
+    const auto prefill_done = BonsaiClock::now();
+    int generated_tokens = 0;
+    const auto generation_start = prefill_done;
     if (status == 0) {
         const int generation_limit = std::max(1, std::min(
             std::clamp(static_cast<int>(max_tokens), 1, 2048),
@@ -155,6 +167,7 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         for (int i = 0; i < generation_limit; ++i) {
             const llama_token token = llama_sampler_sample(sampler, context, -1);
             if (llama_vocab_is_eog(vocab, token)) break;
+            ++generated_tokens;
             char piece[512];
             int32_t piece_size = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, true);
             if (piece_size < 0) {
@@ -167,8 +180,22 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
             if (llama_decode(context, llama_batch_get_one(const_cast<llama_token *>(&token), 1)) != 0) break;
         }
     }
+    const auto generation_done = BonsaiClock::now();
     llama_sampler_free(sampler);
     llama_free(context);
+    const auto cleanup_done = BonsaiClock::now();
+    const auto ms = [](BonsaiClock::time_point a, BonsaiClock::time_point b) {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count();
+    };
+    const double generation_seconds = std::max(0.001, ms(generation_start, generation_done) / 1000.0);
+    __android_log_print(ANDROID_LOG_INFO, "MegaAgent-Bonsai",
+        "inference context_create_ms=%lld prefill_ms=%lld generation_ms=%lld cleanup_ms=%lld prompt_tokens=%d output_tokens=%d output_tokens_per_sec=%.2f token_limit=%d context=%u threads=%d opencl=%d decode_status=%d",
+        static_cast<long long>(ms(context_start, context_ready)),
+        static_cast<long long>(ms(prefill_start, prefill_done)),
+        static_cast<long long>(ms(generation_start, generation_done)),
+        static_cast<long long>(ms(generation_done, cleanup_done)),
+        token_count, generated_tokens, generated_tokens / generation_seconds,
+        max_tokens, handle->context_size, handle->threads, handle->opencl ? 1 : 0, status);
     if (status != 0) {
         throw_java(env, "Ошибка декодирования Bonsai.");
         return nullptr;

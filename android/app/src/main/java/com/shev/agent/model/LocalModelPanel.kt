@@ -67,6 +67,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import com.shev.agent.ui.LiveWidgetsOverlay
@@ -86,6 +88,7 @@ fun LocalModelPanel(
     val state by viewModel.state.collectAsState()
     val liveWidgets by viewModel.liveWidgets.collectAsState()
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val workspacePrefs = remember(context) { context.getSharedPreferences("megaagent_device_bridge", android.content.Context.MODE_PRIVATE) }
     var workspaceUri by remember { mutableStateOf(workspacePrefs.getString("workspace_tree_uri", null)) }
     val workspacePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -532,7 +535,6 @@ fun LocalModelPanel(
                 )
             }
         } else {
-            SelectionContainer {
             LazyColumn(
                 state = chatListState,
                 modifier = Modifier.fillMaxSize(),
@@ -541,17 +543,28 @@ fun LocalModelPanel(
             ) {
                 itemsIndexed(state.messages, key = { index, _ -> index }) { _, line ->
                     val fromUser = line.startsWith("Вы:")
-                    val message = line.substringAfter(":").trim()
+                    val rawMessage = line.substringAfter(":").trim()
+                    val message = rawMessage.substringBeforeLast("\n⏱ ").ifBlank { rawMessage }
+                    val timestamp = rawMessage.substringAfterLast("\n⏱ ", "").takeIf { it != rawMessage && it.isNotBlank() }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (fromUser) Color(0xFF3158C8) else MaterialTheme.colorScheme.surface,
-                            contentColor = if (fromUser) Color.White else MaterialTheme.colorScheme.onSurface
-                        ) {
-                            Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                        Column(horizontalAlignment = if (fromUser) androidx.compose.ui.Alignment.End else androidx.compose.ui.Alignment.Start) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (fromUser) Color(0xFF3158C8) else MaterialTheme.colorScheme.surface,
+                                contentColor = if (fromUser) Color.White else MaterialTheme.colorScheme.onSurface
+                            ) {
+                                SelectionContainer {
+                                    Text(message, modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                }
+                            }
+                            timestamp?.let {
+                                Text(it, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -563,12 +576,13 @@ fun LocalModelPanel(
                                 color = MaterialTheme.colorScheme.surface,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
-                                Text(streaming.substringAfter(":").trim(), modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                SelectionContainer {
+                                    Text(streaming.substringAfter(":").trim(), modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp))
+                                }
                             }
                         }
                     }
                 }
-            }
             }
         }
 
@@ -591,7 +605,44 @@ fun LocalModelPanel(
         }
 
         state.error?.let { error ->
-            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Ошибка",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            clipboardManager.setText(AnnotatedString(error))
+                        }) {
+                            Text("Копировать")
+                        }
+                    }
+                    Box(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 144.dp).verticalScroll(rememberScrollState())
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                error,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (voiceConversation) {
