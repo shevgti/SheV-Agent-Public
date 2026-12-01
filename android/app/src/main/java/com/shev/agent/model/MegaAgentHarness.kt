@@ -26,7 +26,7 @@ internal class MegaAgentHarness(
     data class Limits(
         val maxModelCalls: Int = 16,
         val maxToolSteps: Int = 8,
-        val maxTokensPerCall: Int = 1_536,
+        val maxTokensPerCall: Int = 256,
         val maxRequestChars: Int = 4_000,
         val maxContextChars: Int = 4_000,
         val maxToolOutputChars: Int = 4_000

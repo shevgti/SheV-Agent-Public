@@ -2,6 +2,7 @@
 #include "llama.h"
 #include "ggml-backend.h"
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <mutex>
 #include <regex>
@@ -14,6 +15,10 @@ struct BonsaiHandle {
     int threads = 4;
     bool opencl = false;
     std::string acceleration_status;
+    int last_prompt_tokens = 0;
+    int last_generated_tokens = 0;
+    long long last_prompt_ms = 0;
+    long long last_generation_ms = 0;
 };
 
 static std::mutex model_log_mutex;
@@ -147,7 +152,11 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(1.0f));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
+    const auto prompt_started = std::chrono::steady_clock::now();
     int status = llama_decode(context, llama_batch_get_one(tokens.data(), token_count));
+    const auto prompt_finished = std::chrono::steady_clock::now();
+    const auto generation_started = prompt_finished;
+    int generated_tokens = 0;
     if (status == 0) {
         const int generation_limit = std::max(1, std::min(
             std::clamp(static_cast<int>(max_tokens), 1, 2048),
@@ -155,6 +164,7 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         for (int i = 0; i < generation_limit; ++i) {
             const llama_token token = llama_sampler_sample(sampler, context, -1);
             if (llama_vocab_is_eog(vocab, token)) break;
+            ++generated_tokens;
             char piece[512];
             int32_t piece_size = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, true);
             if (piece_size < 0) {
@@ -167,6 +177,11 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
             if (llama_decode(context, llama_batch_get_one(const_cast<llama_token *>(&token), 1)) != 0) break;
         }
     }
+    const auto generation_finished = std::chrono::steady_clock::now();
+    handle->last_prompt_tokens = token_count;
+    handle->last_generated_tokens = generated_tokens;
+    handle->last_prompt_ms = std::chrono::duration_cast<std::chrono::milliseconds>(prompt_finished - prompt_started).count();
+    handle->last_generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(generation_finished - generation_started).count();
     llama_sampler_free(sampler);
     llama_free(context);
     if (status != 0) {
@@ -180,7 +195,15 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_shev_agent_model_BonsaiJni_nativeRuntimeInfo(JNIEnv * env, jclass, jlong raw) {
     auto * handle = reinterpret_cast<BonsaiHandle *>(raw);
     if (!handle) return env->NewStringUTF("Bonsai runtime не загружен.");
-    return env->NewStringUTF(handle->acceleration_status.c_str());
+    const double generation_tps = handle->last_generation_ms > 0
+        ? 1000.0 * handle->last_generated_tokens / handle->last_generation_ms : 0.0;
+    const std::string report = handle->acceleration_status +
+        "; последний запрос: prompt=" + std::to_string(handle->last_prompt_tokens) +
+        " токенов/" + std::to_string(handle->last_prompt_ms) + " мс, ответ=" +
+        std::to_string(handle->last_generated_tokens) + " токенов/" +
+        std::to_string(handle->last_generation_ms) + " мс (" +
+        std::to_string(generation_tps) + " ток/с)";
+    return env->NewStringUTF(report.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL
