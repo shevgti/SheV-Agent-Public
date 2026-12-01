@@ -14,7 +14,7 @@ import kotlinx.coroutines.CancellationException
  * MegaAgent's own execution harness for Bonsai 4B.
  *
  * The harness, not the language model, owns the control loop: routing, strict tool-call
- * parsing, schema/allowlist checks, bounded execution, observation capture, repair and
+ * parsing, schema/allowlist checks, execution, observation capture, repair and
  * final verification. Model output is always treated as untrusted data.
  */
 internal class MegaAgentHarness(
