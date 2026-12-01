@@ -12,8 +12,8 @@ internal object BonsaiMemoryPolicy {
     fun contextCandidates(availableBytes: Long, lowMemory: Boolean): List<Int> {
         if (lowMemory) return listOf(512)
         return when {
-            availableBytes >= 4_750L * 1024L * 1024L -> listOf(2048, 4096, 1024, 512)
-            availableBytes >= 3L * GIB -> listOf(1024, 2048, 512)
+            availableBytes >= 4_750L * 1024L * 1024L -> listOf(4096, 2048, 1024, 512)
+            availableBytes >= 3L * GIB -> listOf(2048, 1024, 512)
             availableBytes >= 2L * GIB -> listOf(512, 1024)
             else -> listOf(512)
         }
