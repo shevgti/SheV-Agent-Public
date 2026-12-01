@@ -15,6 +15,7 @@ import com.shev.agent.AgentPlanJsonCodec
 import com.shev.agent.AgentPlanValidator
 import com.shev.agent.AgentWorkflowCommand
 import com.shev.agent.data.AgentSkillLibrary
+import com.shev.agent.data.ConversationMemorySearch
 import com.shev.agent.data.ConversationMessageEntity
 import com.shev.agent.data.ConversationStateRepository
 import com.shev.agent.data.ConversationSummaryRead
