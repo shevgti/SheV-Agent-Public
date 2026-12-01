@@ -133,6 +133,26 @@ class AgentToolExecutorTest {
         assertEquals(AgentToolExecutionStatus.COMPLETED, result.status)
     }
 
+    @Test fun schemaAcceptsTheDeclared512KiBWorkspaceFilePayload() {
+        val maxLength = ToolInputField.MAX_ALLOWED_LENGTH
+        val schema = ToolInputSchema(
+            listOf(ToolInputField("content", ToolInputType.STRING, maxLength = maxLength))
+        )
+        val payload = "x".repeat(maxLength)
+        assertTrue(schema.validate("""{"content":"$payload"}""").accepted)
+        assertEquals(
+            ToolInputRejection.STRING_TOO_LONG,
+            schema.validate("""{"content":"${payload}x"}""").rejection
+        )
+    }
+
+    @Test fun schemaRejectsFieldLimitsAboveTheFiniteGlobalMaximum() {
+        val result = runCatching {
+            ToolInputField("content", ToolInputType.STRING, maxLength = ToolInputField.MAX_ALLOWED_LENGTH + 1)
+        }
+        assertTrue(result.isFailure)
+    }
+
     @Test fun strictSchemaRejectsUnknownFieldBeforeHandlerRuns() {
         var called = false
         val executor = setup(handler = AgentTool {
