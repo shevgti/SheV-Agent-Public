@@ -31,6 +31,38 @@ class MegaAgentHarnessTest {
     )
 
     @Test
+    fun catalogAdvertisesCliHubAndRealSpecialistTools() {
+        val ids = listOf(
+            "agent.cli_hub",
+            "agent.model_info",
+            "agent.self_heal",
+            "agent.self_improve",
+            "agent.current_local_time",
+            "agent.current_weather",
+            "agent.web_search",
+            "device.perform_android_action"
+        )
+        val descriptors = ids.map { id ->
+            AgentToolDescriptor(
+                id = id,
+                title = id,
+                description = "Registered test tool",
+                capabilities = setOf(AgentCapability.ANALYZE_DATA),
+                inputSchema = ToolInputSchema(
+                    listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 200))
+                )
+            )
+        }
+        val catalog = MegaAgentHarness(
+            model = BonsaiHarnessModel { _, _ -> """{"action":"final","answer":"ok"}""" },
+            tools = descriptors,
+            executeTool = { error("Catalog test must not execute tools") }
+        ).buildCatalog()
+
+        ids.forEach { id -> assertTrue("Missing registered tool from catalog: $id", catalog.contains(id)) }
+    }
+
+    @Test
     fun executesOnlyValidatedToolAndPassesObservationToNextModelTurn() {
         var executed = 0
         var sawObservation = false
