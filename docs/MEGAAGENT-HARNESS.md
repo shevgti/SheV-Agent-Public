@@ -23,7 +23,7 @@ The default prompt exposes eight core tools, not the full registry. CLI Hub is i
 - `device.list_workspace_files` — list entries in the user-selected workspace.
 - `device.read_workspace_file` — read a file in that selected workspace.
 - `device.create_workspace_text_file` — create a new UTF-8 file in that selected workspace and read it back.
-- `agent.memory_search` — search recent encrypted conversation history and up to five relevant verified skills. Conversation turns are persisted automatically.
+- `agent.memory_search` — decrypts and searches all completed user/assistant messages in the local conversation archive, ranks matches by normalized Russian/English word-prefix overlap, and returns a context-sized set of matches. Broad recall requests (for example, “проверь свою память”) return the most recent saved context instead of requiring an exact phrase. It also retrieves up to five relevant verified skills. Conversation turns are persisted automatically; undecryptable rows are skipped.
 - `agent.cli_hub` — discover and load optional tools on demand; the full optional registry is not injected into every prompt.
 
 The system prompt prescribes the loop: inspect screen → plan_task → perform one action → inspect screen again and verify. The model must not claim success based only on the action return.
