@@ -846,7 +846,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         return listOf(
             "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
             "самодиагностика", "самовосстановление", "самоулучшение", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
-            "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
+            "поищи", "проверь файл", "проверь сайт", "проверь ссылку", "проверь состояние телефона", "открой", "скачай", "загрузи", "галерея", "фото",
             "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
             "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
             "в интернете", "в сети", "погода", "курс валют", "забронируй",
@@ -857,7 +857,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private fun requiresBonsaiTeam(message: String): Boolean {
         val text = message.lowercase()
         return listOf(
-            "разработ", "исслед", "сравн", "проверь", "исправ", "создай", "спроект",
+            "разработ", "исслед", "сравн", "исправ", "создай", "спроект",
             "архитект", "составь план", "проанализ", "найди и", "сделай приложение",
             "проект", "несколько этап"
         ).any { it in text } || message.length >= 320
@@ -992,10 +992,12 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             } catch (failure: Exception) {
                 runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
                 val detail = failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName
+                val trace = failure.stackTraceToString().lineSequence().drop(1).take(4).joinToString(" | ").take(700)
+                android.util.Log.e("MegaAgent-Bonsai", "Generation failed: $detail", failure)
                 val friendly = if (detail.equals("Failed requirement", ignoreCase = true) ||
                     detail.equals("Failed requirement.", ignoreCase = true)) {
-                    "Bonsai отклонила внутренние параметры генерации (Failed requirement). Это ошибка проверки параметров, а не нехватка свободной RAM. Перезапусти модель; если повторится, отправь диагностику."
-                } else detail
+                    "Внутренняя проверка параметров завершилась ошибкой. Это не доказывает нехватку RAM. Диагностика: " + failure.javaClass.simpleName + "; " + trace
+                } else detail + " (" + failure.javaClass.simpleName + "; " + trace + ")"
                 mutableState.update { it.copy(error = "Ошибка Bonsai: $friendly") }
             } finally {
                 mutableState.update { it.copy(busy = false) }
