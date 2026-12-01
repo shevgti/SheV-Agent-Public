@@ -10,6 +10,7 @@
 
 struct BonsaiHandle {
     llama_model * model = nullptr;
+    llama_context * context = nullptr;
     uint32_t context_size = 2048;
     int threads = 4;
     bool opencl = false;
@@ -126,17 +127,24 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         token_count = max_prompt_tokens;
     }
 
-    auto context_params = llama_context_default_params();
-    context_params.n_ctx = handle->context_size;
-    context_params.n_batch = std::min<uint32_t>(handle->context_size, std::max<uint32_t>(256, static_cast<uint32_t>(token_count)));
-    context_params.n_ubatch = context_params.n_batch;
-    context_params.n_threads = handle->threads;
-    context_params.n_threads_batch = handle->threads;
-    llama_context * context = llama_init_from_model(handle->model, context_params);
-    if (!context) {
+    // Keep one context/KV allocation alive for the lifetime of the loaded model.
+    // Recreating it for every message caused repeated large allocations and added
+    // avoidable latency to every first token. Clear sequence contents, not buffers.
+    if (!handle->context) {
+        auto context_params = llama_context_default_params();
+        context_params.n_ctx = handle->context_size;
+        context_params.n_batch = std::min<uint32_t>(handle->context_size, std::max<uint32_t>(256, static_cast<uint32_t>(token_count)));
+        context_params.n_ubatch = context_params.n_batch;
+        context_params.n_threads = handle->threads;
+        context_params.n_threads_batch = handle->threads;
+        handle->context = llama_init_from_model(handle->model, context_params);
+    }
+    if (!handle->context) {
         throw_java(env, "Не удалось создать контекст Bonsai. Освободи память или уменьши контекст.");
         return nullptr;
     }
+    llama_context * context = handle->context;
+    llama_memory_clear(llama_get_memory(context), false);
 
     std::string result;
     llama_sampler * sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
@@ -187,6 +195,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_shev_agent_model_BonsaiJni_nativeRelease(JNIEnv *, jclass, jlong raw) {
     auto * handle = reinterpret_cast<BonsaiHandle *>(raw);
     if (!handle) return;
+    if (handle->context) llama_free(handle->context);
     if (handle->model) llama_model_free(handle->model);
     delete handle;
 }
