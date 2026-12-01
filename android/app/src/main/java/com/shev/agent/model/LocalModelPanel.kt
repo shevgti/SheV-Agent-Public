@@ -67,6 +67,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import com.shev.agent.ui.LiveWidgetsOverlay
@@ -86,6 +88,7 @@ fun LocalModelPanel(
     val state by viewModel.state.collectAsState()
     val liveWidgets by viewModel.liveWidgets.collectAsState()
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val workspacePrefs = remember(context) { context.getSharedPreferences("megaagent_device_bridge", android.content.Context.MODE_PRIVATE) }
     var workspaceUri by remember { mutableStateOf(workspacePrefs.getString("workspace_tree_uri", null)) }
     val workspacePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -602,7 +605,44 @@ fun LocalModelPanel(
         }
 
         state.error?.let { error ->
-            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Ошибка",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            clipboardManager.setText(AnnotatedString(error))
+                        }) {
+                            Text("Копировать")
+                        }
+                    }
+                    Box(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 144.dp).verticalScroll(rememberScrollState())
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                error,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (voiceConversation) {
