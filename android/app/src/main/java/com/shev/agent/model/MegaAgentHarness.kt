@@ -352,7 +352,14 @@ internal class MegaAgentHarness(
     private fun buildCatalog(request: String): String {
         val text = request.lowercase()
         val memoryIntent = listOf("памят", "вспомни", "memory", "recall").any { it in text }
+        val diagnosticIntent = listOf(
+            "диагност", "почему", "медленно", "долго отвечает", "зависает",
+            "тормозит", "ошибка", "не отвечает", "производительност"
+        ).any { it in text }
         val discovery = tools.filter { it.id == "agent.cli_hub" }
+        val diagnostics = if (diagnosticIntent) {
+            tools.filter { it.id == "agent.self_heal" || it.id == "agent.self_improve" }
+        } else emptyList()
         val relevant = when {
             memoryIntent -> tools.filter { it.id == "agent.memory_search" }
             else -> {
@@ -369,7 +376,7 @@ internal class MegaAgentHarness(
         }
         // Keep the full registry executable in this run; only the prompt catalog is
         // narrowed to relevant tools plus discovery. This preserves context for the task.
-        return (relevant + discovery)
+        return (relevant + diagnostics + discovery)
             .distinctBy { it.id }
             .joinToString("\n") { descriptor ->
                 val capabilities = descriptor.capabilities.joinToString(",") { it.name }
@@ -572,6 +579,7 @@ internal class MegaAgentHarness(
         return listOf(
             "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
             "информация о модели", "параметры модели", "самодиагностика", "самовосстановление", "самоулучшение", "вызови инструмент",
+            "диагност", "почему", "медленно", "долго отвечает", "зависает", "тормозит", "не отвечает", "производительност",
             "найди", "поищи", "проверь", "открой", "перейди", "зайди", "скачай", "загрузи",
             "галере", "фото", "браузер", "сайт", "страниц", "прочитай файл", "покажи пап",
             "список файлов", "в интернете", "в сети", "погода", "курс валют", "забронируй",
