@@ -42,8 +42,28 @@ internal object ConversationMemorySearch {
     private fun tokenize(value: String): List<String> =
         Regex("[\\p{L}\\p{N}]{3,}")
             .findAll(value.lowercase(Locale.ROOT).replace('ё', 'е'))
-            .map { it.value }
+            .map { stemRussian(it.value) }
             .toList()
+
+    /**
+     * Lightweight Russian inflection normalization for memory lookup.
+     * Only common endings are removed, retaining at least three characters.
+     */
+    private fun stemRussian(word: String): String {
+        if (word.length <= 4) return word
+        val suffix = RUSSIAN_SUFFIXES.firstOrNull {
+            word.endsWith(it) && word.length - it.length >= 3
+        }
+        val stem = if (suffix == null) word else word.dropLast(suffix.length)
+        return stem.removeSuffix("ь").removeSuffix("ъ")
+    }
+
+    private val RUSSIAN_SUFFIXES = listOf(
+        "иями", "ями", "ами", "его", "ого", "ему", "ому", "ее", "ие",
+        "ые", "ое", "ей", "ий", "ый", "ой", "ем", "им", "ым", "ом",
+        "ую", "юю", "ая", "яя", "ою", "ею", "ов", "ев", "ам", "ям",
+        "ах", "ях", "ы", "и", "а", "я", "у", "ю", "е", "о"
+    )
 
     private val STOP_WORDS = setOf(
         "проверь", "проверьте", "свою", "свой", "моя", "мою", "мое", "мой",
