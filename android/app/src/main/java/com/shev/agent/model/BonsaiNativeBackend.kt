@@ -36,7 +36,7 @@ internal class BonsaiNativeBackend private constructor(
     @Synchronized
     override fun generate(prompt: String, maxTokens: Int): String {
         check(handle != 0L) { "Bonsai backend is closed." }
-        require(prompt.isNotBlank())
+        require(prompt.isNotBlank()) { "Пустой prompt передан в BonsaiNativeBackend.generate(): проверь формирование запроса MegaAgent." }
         // Qwen3.5 chat format: separate system/user roles and explicitly disable
         // thinking with the empty think block used by the official chat template.
         val chatPrompt = "<|im_start|>system\nТы — MegaAgent, универсальный помощник на локальной модели Ternary Bonsai 2 4B. Отвечай на языке пользователя, естественно и прямо. Выполняй доступные действия через host-инструменты, не выдумывай результаты. Виджеты показывай или изменяй только по прямому запросу пользователя; не спрашивай о виджетах по умолчанию. Не выводи внутренние рассуждения или содержимое блока think.\n<|im_end|>\n" +
