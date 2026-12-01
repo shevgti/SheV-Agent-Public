@@ -42,7 +42,22 @@ internal class BonsaiNativeBackend private constructor(
         val chatPrompt = "<|im_start|>system\nТы — MegaAgent, универсальный помощник на локальной модели Ternary Bonsai 2 4B. Отвечай на языке пользователя, естественно и прямо. Выполняй доступные действия через host-инструменты, не выдумывай результаты. Виджеты показывай или изменяй только по прямому запросу пользователя; не спрашивай о виджетах по умолчанию. Не выводи внутренние рассуждения или содержимое блока think.\n<|im_end|>\n" +
             "<|im_start|>user\n$prompt<|im_end|>\n" +
             "<|im_start|>assistant\n<think>\n\n</think>\n\n"
-        val raw = BonsaiJni.nativeGenerate(handle, chatPrompt, maxTokens.coerceIn(1, 2048))
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val effectiveBudget = maxTokens.coerceIn(1, 2048)
+        val raw = BonsaiJni.nativeGenerate(handle, chatPrompt, effectiveBudget)
+        val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAt
+        val estimatedWords = raw.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+        android.util.Log.i(
+            "MegaAgent-Bonsai",
+            "generation_ms=" + elapsedMs +
+                " prompt_chars=" + chatPrompt.length +
+                " max_tokens=" + effectiveBudget +
+                " output_chars=" + raw.length +
+                " estimated_words=" + estimatedWords +
+                " context=" + contextSize +
+                " threads=" + threads +
+                " acceleration=" + accelerationStatus
+        )
         return raw
             .replace(Regex("(?s)<think>.*?(?:</think>|$)"), "")
             .replace("<|im_end|>", "")
