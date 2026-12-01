@@ -331,7 +331,7 @@ internal class MegaAgentHarness(
     }
 
     private val effectivePerCallTokenBudget: Int
-        get() = minOf(limits.maxTokensPerCall, (model.contextSize / 4).coerceAtLeast(64))
+        get() = minOf(limits.maxTokensPerCall, (model.contextSize / 2).coerceAtLeast(64))
 
     /**
      * Keep the beginning (system rules/catalog) and end (latest task/evidence) when
