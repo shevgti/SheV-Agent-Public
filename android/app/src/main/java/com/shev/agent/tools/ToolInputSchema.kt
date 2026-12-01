@@ -15,10 +15,16 @@ data class ToolInputField(
 ) {
     init {
         require(name.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,63}")))
-        require(maxLength in 1..16384)
+        // Workspace text-file creation supports payloads up to 512 KiB.
+        // Keep this bound finite while allowing the registered tool contract.
+        require(maxLength in 1..MAX_ALLOWED_LENGTH)
         require(minInteger == null || maxInteger == null || minInteger <= maxInteger)
         require(type == ToolInputType.STRING || allowedValues.isEmpty())
         require(type == ToolInputType.INTEGER || (minInteger == null && maxInteger == null))
+    }
+
+    companion object {
+        const val MAX_ALLOWED_LENGTH = 512 * 1024
     }
 }
 
