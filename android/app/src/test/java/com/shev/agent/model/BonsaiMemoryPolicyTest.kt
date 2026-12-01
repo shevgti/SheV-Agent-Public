@@ -1,33 +1,41 @@
 package com.shev.agent.model
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BonsaiMemoryPolicyTest {
-    @Test fun fourGiBAvailableUsesReducedContextInsteadOfFiveGiBRejection() {
+    @Test fun fourGiBAvailableStartsWithBalancedContextAndCanFallBack() {
         assertEquals(
-            listOf(2048, 1024),
+            listOf(1024, 2048, 512),
             BonsaiMemoryPolicy.contextCandidates(4L * 1024L * 1024L * 1024L, lowMemory = false)
         )
     }
 
-    @Test fun highMemoryCanTryFullContextFirst() {
+    @Test fun highMemoryTriesBalancedAndFullContextWithoutHardFiveGiBGate() {
         assertEquals(
-            listOf(4096, 2048, 1024),
+            listOf(2048, 4096, 1024, 512),
             BonsaiMemoryPolicy.contextCandidates(5L * 1024L * 1024L * 1024L, lowMemory = false)
         )
     }
 
-    @Test fun marginalMemoryUsesSmallContext() {
+    @Test fun lowMemoryWarningSelectsSmallProfileInsteadOfBlockingStartup() {
         assertEquals(
-            listOf(1024),
-            BonsaiMemoryPolicy.contextCandidates(3L * 1024L * 1024L * 1024L - 1L, lowMemory = false)
+            listOf(512),
+            BonsaiMemoryPolicy.contextCandidates(8L * 1024L * 1024L * 1024L, lowMemory = true)
         )
     }
 
-    @Test fun insufficientOrSystemLowMemoryIsRejected() {
-        assertTrue(BonsaiMemoryPolicy.contextCandidates(2L * 1024L * 1024L * 1024L, false).isEmpty())
-        assertTrue(BonsaiMemoryPolicy.contextCandidates(4L * 1024L * 1024L * 1024L, true).isEmpty())
+    @Test fun veryLowAvailableMemoryStillAttemptsSmallestSupportedContext() {
+        assertEquals(
+            listOf(512),
+            BonsaiMemoryPolicy.contextCandidates(256L * 1024L * 1024L, lowMemory = false)
+        )
+    }
+
+    @Test fun marginalMemoryCanTrySmallProfiles() {
+        assertEquals(
+            listOf(512, 1024),
+            BonsaiMemoryPolicy.contextCandidates(2L * 1024L * 1024L * 1024L, lowMemory = false)
+        )
     }
 }
