@@ -118,7 +118,7 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
     }
     const int generation_budget = std::clamp(
         static_cast<int>(max_tokens), 1,
-        std::max(1, static_cast<int>(handle->context_size / 2)));
+        std::max(1, static_cast<int>(handle->context_size) - 1));
     const int max_prompt_tokens = std::max(
         1, static_cast<int>(handle->context_size) - generation_budget - 1);
     if (token_count > max_prompt_tokens) {
@@ -160,7 +160,7 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
     int status = llama_decode(context, llama_batch_get_one(tokens.data(), token_count));
     if (status == 0) {
         const int generation_limit = std::max(1, std::min(
-            std::clamp(static_cast<int>(max_tokens), 1, 2048),
+            static_cast<int>(max_tokens),
             static_cast<int>(handle->context_size) - token_count - 1));
         for (int i = 0; i < generation_limit; ++i) {
             const llama_token token = llama_sampler_sample(sampler, context, -1);
