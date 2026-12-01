@@ -2710,14 +2710,14 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         val relevantSkills = skillLibrary.retrieveFor(query, limit = 5)
                             .map { skill -> "Навык: ${skill.title}\n${skill.summary}\n${skill.instructions.take(700)}" }
                         val resultSections = buildList {
+                            if (undecryptableRows > 0) {
+                                add("Предупреждение: $undecryptableRows записей истории не удалось расшифровать, они не участвовали в поиске.")
+                            }
                             if (matches.isNotEmpty()) {
                                 add("Совпадения во всей локальной истории: ${memoryResult.totalMatches} (показано ${matches.size}):\n" + matches.joinToString("\n\n"))
                             }
                             if (relevantSkills.isNotEmpty()) {
                                 add("Релевантные проверенные навыки:\n" + relevantSkills.joinToString("\n\n"))
-                            }
-                            if (undecryptableRows > 0) {
-                                add("Предупреждение: $undecryptableRows записей истории не удалось расшифровать, они не участвовали в поиске.")
                             }
                         }
                         val rawOutput = resultSections.joinToString("\n\n").ifBlank {
