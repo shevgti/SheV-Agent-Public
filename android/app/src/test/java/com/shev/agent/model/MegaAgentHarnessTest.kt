@@ -563,4 +563,48 @@ shell
         assertEquals(MegaAgentHarness.Phase.COMPLETED, report.phase)
     }
 
+    @Test
+    fun broadMemoryRequestReceivesMemoryToolInTheInitialPromptCatalog() {
+        val memoryTool = AgentToolDescriptor(
+            id = "agent.memory_search",
+            title = "Поиск по памяти",
+            description = "Ищет по всей локальной истории сообщений",
+            capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 200))
+            )
+        )
+        var initialPrompt = ""
+        var modelTurn = 0
+        var executed = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    modelTurn++
+                    if (modelTurn == 1) {
+                        initialPrompt = prompt
+                        """{"action":"tool","tool_id":"agent.memory_search","capability":"READ_LOCAL_DATA","input":{"query":"проверь свою память"}}"""
+                    } else if ("Фактические результаты:" in prompt) {
+                        """{"action":"final","answer":"Память проверена."}"""
+                    } else {
+                        """{"action":"final","answer":"Нашёл сохранённые сведения."}"""
+                    }
+                },
+                tools = listOf(memoryTool),
+                executeTool = {
+                    executed++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Найдены сохранённые сообщения")
+                    )
+                }
+            ).run("Проверь свою память.")
+        }
+
+        assertTrue(initialPrompt.contains("agent.memory_search"))
+        assertEquals(1, executed)
+        assertEquals(1, report.toolCalls)
+        assertEquals(MegaAgentHarness.Phase.COMPLETED, report.phase)
+    }
+
 }
