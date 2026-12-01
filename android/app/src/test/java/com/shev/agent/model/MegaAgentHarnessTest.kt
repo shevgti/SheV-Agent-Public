@@ -668,4 +668,51 @@ shell
         assertEquals(1, report.toolCalls)
     }
 
+
+    @Test
+    fun performanceComplaintRoutesToRealDiagnosticToolsAndRequiresEvidence() {
+        fun diagnosticTool(id: String, title: String) = AgentToolDescriptor(
+            id = id,
+            title = title,
+            description = "Проверяет локальный runtime MegaAgent",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("query", ToolInputType.STRING, required = false, maxLength = 100))
+            )
+        )
+        val heal = diagnosticTool("agent.self_heal", "Самодиагностика и восстановление")
+        val improve = diagnosticTool("agent.self_improve", "Проверка качества и улучшений")
+        var firstPrompt = ""
+        var executedId: String? = null
+        var modelTurn = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    modelTurn++
+                    if (modelTurn == 1) {
+                        firstPrompt = prompt
+                        """{"action":"tool","tool_id":"agent.self_heal","capability":"ANALYZE_DATA","input":{"query":"проверь runtime и ошибки генерации"}}"""
+                    } else {
+                        """{"action":"final","answer":"Диагностика завершена по результатам проверки."}"""
+                    }
+                },
+                tools = listOf(heal, improve),
+                executeTool = { request ->
+                    executedId = request.toolId
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "runtime_loaded=true; inference_ready=true; recovery=not_needed")
+                    )
+                }
+            ).run("Почему MegaAgent долго отвечает и зависает? Проведи диагностику.")
+        }
+
+        assertTrue(firstPrompt.contains("agent.self_heal"))
+        assertTrue(firstPrompt.contains("agent.self_improve"))
+        assertEquals("agent.self_heal", executedId)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.single().contains("inference_ready=true"))
+        assertEquals(MegaAgentHarness.Phase.COMPLETED, report.phase)
+    }
+
 }
