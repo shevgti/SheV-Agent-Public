@@ -3,7 +3,7 @@ name: Bonsai Android runtime
 on:
   workflow_dispatch:
   push:
-    branches: [megaagent/mega-core-foundation, megaagent/bonsai-adreno-opencl, megaagent/tool-routing-sandbox-core]
+    branches: [megaagent/mega-core-foundation, megaagent/bonsai-adreno-opencl, megaagent/tool-routing-sandbox-core, megaagent/unified-device-control-loop]
     paths:
       - ".github/workflows/bonsai-android-runtime.yml"
       - "android/app/src/main/cpp/**"
