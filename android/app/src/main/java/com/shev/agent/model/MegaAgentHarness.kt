@@ -354,22 +354,41 @@ internal class MegaAgentHarness(
             prompt.takeLast(tailChars)
     }
 
-    private val coreToolIds = setOf(
+    private val toolCatalogPriority = listOf(
+        "agent.cli_hub",
         "agent.plan_task",
+        "agent.model_info",
+        "agent.self_heal",
+        "agent.self_improve",
         "agent.memory_search",
+        "agent.sandbox",
+        "agent.inspect_tools",
+        "agent.current_local_time",
+        "agent.current_weather",
+        "agent.web_search",
+        "agent.create_task_draft",
+        "agent.save_skill_draft",
         "device.list_workspace_files",
         "device.inspect_visible_screen",
         "device.read_workspace_file",
         "device.create_workspace_text_file",
-        "device.perform_android_action"
+        "device.perform_android_action",
+        "device.open_gallery",
+        "browser.agent_command"
     )
 
-    /** Keep the default context focused; optional tools are discoverable through cli_hub. */
-    private fun buildCatalog(): String = tools
-        .filter { it.id in coreToolIds }
+    /**
+     * Advertise the real registered tools, not just the small core subset.
+     * The CLI Hub and self-diagnostic tools must be visible to the model or the
+     * prompt's discovery instructions are impossible to follow.
+     */
+    internal fun buildCatalog(): String = tools
+        .sortedBy { descriptor ->
+            toolCatalogPriority.indexOf(descriptor.id).let { if (it < 0) Int.MAX_VALUE else it }
+        }
         .joinToString("\n") { descriptor ->
             val capabilities = descriptor.capabilities.joinToString(",") { it.name }
-            "${descriptor.id} | ${descriptor.title} | capability=$capabilities | schema=${descriptor.inputSchema?.describe() ?: "нет схемы"} | ${descriptor.description}"
+            "${descriptor.id} | ${descriptor.title} | capability=$capabilities | schema=${descriptor.inputSchema?.describe() ?: "нет схемы"} | ${descriptor.description.take(120)}"
         }
         .take(3_200)
         .ifBlank { "Инструменты недоступны." }
