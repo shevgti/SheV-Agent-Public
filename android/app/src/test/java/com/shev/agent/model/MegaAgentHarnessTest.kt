@@ -530,4 +530,37 @@ shell
         assertEquals(0, report.toolCalls)
         assertFalse(report.observations.isNotEmpty())
     }
+    @Test
+    fun executesMoreThanTheFormerEightToolStepCeiling() {
+        var toolCalls = 0
+        var modelCalls = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                model = BonsaiHarnessModel { prompt, _ ->
+                    modelCalls++
+                    when {
+                        "Наблюдения host-инструментов:" in prompt ->
+                            """{"action":"final","answer":"Проверка цикла завершена."}"""
+                        modelCalls <= 17 ->
+                            """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"unique-query-$modelCalls"}}"""
+                        else ->
+                            """{"action":"final","answer":"Все 17 действий завершены."}"""
+                    }
+                },
+                tools = listOf(searchTool),
+                executeTool = {
+                    toolCalls++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Проверка $toolCalls завершена")
+                    )
+                }
+            ).run("Выполни последовательную проверку.")
+        }
+
+        assertEquals(17, toolCalls)
+        assertEquals(17, report.toolCalls)
+        assertEquals(MegaAgentHarness.Phase.COMPLETED, report.phase)
+    }
+
 }
