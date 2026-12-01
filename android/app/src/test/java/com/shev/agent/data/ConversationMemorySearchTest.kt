@@ -33,4 +33,29 @@ class ConversationMemorySearchTest {
         assertEquals(0, result.totalMatches)
         assertTrue(result.entries.isEmpty())
     }
+    @Test
+    fun russianInflectionsMatchTheSameMemoryTopic() {
+        val result = ConversationMemorySearch.search(
+            listOf(ConversationMemorySearch.Entry("user", "Мы обсуждали память телефона и свободную память.", 10L)),
+            "вспомни о памяти телефоне",
+            resultLimit = 5
+        )
+        assertEquals(1, result.totalMatches)
+        assertEquals(10L, result.entries.single().createdAtEpochMillis)
+    }
+
+    @Test
+    fun searchIncludesMatchesOlderThanTheFormerOneHundredTwentyMessageWindow() {
+        val archive = (1L..150L).map { index ->
+            ConversationMemorySearch.Entry(
+                role = "user",
+                text = if (index == 1L) "Мой телефон POCO F8 Ultra имеет 16 ГБ оперативной памяти." else "Обычное сообщение номер $index.",
+                createdAtEpochMillis = index
+            )
+        }
+        val result = ConversationMemorySearch.search(archive, "POCO F8 Ultra", resultLimit = 8)
+        assertEquals(1, result.totalMatches)
+        assertEquals(1L, result.entries.single().createdAtEpochMillis)
+    }
+
 }
