@@ -2686,9 +2686,13 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     if (query.isBlank()) {
                         AgentToolResult(false, "Укажи, что именно искать в локальной памяти.", "QUERY_REQUIRED")
                     } else {
+                        var undecryptableRows = 0
                         val archive = dao.getAllCompletedConversationMessages().mapNotNull { message ->
                             val plaintext = runCatching { LocalMessageCipher.decrypt(message.content) }.getOrNull()
-                                ?: return@mapNotNull null
+                            if (plaintext == null) {
+                                undecryptableRows++
+                                return@mapNotNull null
+                            }
                             ConversationMemorySearch.Entry(
                                 role = if (message.role == ConversationContextBuilder.ROLE_USER) "Пользователь" else "MegaAgent",
                                 text = plaintext,
@@ -2712,13 +2716,18 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             if (relevantSkills.isNotEmpty()) {
                                 add("Релевантные проверенные навыки:\n" + relevantSkills.joinToString("\n\n"))
                             }
-                        }
-                        AgentToolResult(
-                            true,
-                            resultSections.joinToString("\n\n").ifBlank {
-                                if (memoryResult.broadRecall) "В локальной истории пока нет сохранённых завершённых сообщений." else "В локальной истории и проверенной библиотеке навыков совпадений по запросу «$query» не найдено."
+                            if (undecryptableRows > 0) {
+                                add("Предупреждение: $undecryptableRows записей истории не удалось расшифровать, они не участвовали в поиске.")
                             }
-                        )
+                        }
+                        val rawOutput = resultSections.joinToString("\n\n").ifBlank {
+                            if (memoryResult.broadRecall) "В локальной истории пока нет сохранённых завершённых сообщений." else "В локальной истории и проверенной библиотеке навыков совпадений по запросу «$query» не найдено."
+                        }
+                        val outputBudget = (bonsaiBackend?.contextSize ?: 4096).coerceAtLeast(2048)
+                        val boundedOutput = if (rawOutput.length > outputBudget) {
+                            rawOutput.take(outputBudget) + "\n[Результат сокращён до безопасного размера контекста.]"
+                        } else rawOutput
+                        AgentToolResult(true, boundedOutput)
                     }
                 },
                 SheVAgentAdkTools.CREATE_TASK_DRAFT_ID to taskDraftHandler,
