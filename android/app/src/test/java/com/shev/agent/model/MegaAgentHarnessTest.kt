@@ -398,11 +398,11 @@ shell
     }
 
     @Test
-    fun everyRegisteredToolIsAvailableInTheInitialPlannerCatalog() {
+    fun unlistedToolsRemainExecutableAfterDynamicDiscovery() {
         val optionalWeather = AgentToolDescriptor(
             id = "agent.current_weather",
             title = "Погода",
-            description = "Необязательный инструмент погоды",
+            description = "Показывает текущую погоду по городу",
             capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
             inputSchema = ToolInputSchema(
                 listOf(ToolInputField("city", ToolInputType.STRING, required = true, maxLength = 80))
@@ -418,19 +418,37 @@ shell
             )
         )
         var firstPrompt = ""
-        kotlinx.coroutines.runBlocking {
+        var executed = 0
+        var modelTurn = 0
+        val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
                 model = BonsaiHarnessModel { prompt, _ ->
-                    firstPrompt = prompt
-                    "Привет! Чем помочь?"
+                    modelTurn++
+                    if (modelTurn == 1) {
+                        firstPrompt = prompt
+                        """{"action":"tool","tool_id":"agent.current_weather","capability":"READ_REMOTE_DATA","input":{"city":"Мытищи"}}"""
+                    } else if ("Фактические результаты:" in prompt) {
+                        """{"action":"final","answer":"Погода получена."}"""
+                    } else {
+                        """{"action":"final","answer":"Проверка завершена."}"""
+                    }
                 },
                 tools = listOf(optionalWeather, cliHub),
-                executeTool = { error("Для обычного приветствия инструмент не нужен.") }
+                executeTool = {
+                    executed++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Погода получена")
+                    )
+                }
             ).run("Привет!")
         }
 
         assertTrue(firstPrompt.contains("agent.cli_hub | CLI Hub"))
-        assertTrue(firstPrompt.contains("agent.current_weather | Погода"))
+        assertFalse(firstPrompt.contains("agent.current_weather | Погода"))
+        assertEquals(1, executed)
+        assertEquals(1, report.toolCalls)
+        assertEquals(MegaAgentHarness.Phase.COMPLETED, report.phase)
     }
 
     @Test
