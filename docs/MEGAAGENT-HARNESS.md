@@ -16,7 +16,7 @@ MegaAgent is a general-purpose assistant. Widgets are shown, changed, moved or h
 
 ## Core tool surface
 
-The default prompt exposes seven core tools, not the full registry:
+The default prompt exposes eight core tools, not the full registry. CLI Hub is included as the discovery entry point; optional specialist tools are loaded only when needed:
 - `device.inspect_visible_screen` — reads the visible Accessibility hierarchy and text. This is not a pixel screenshot or OCR image feed.
 - `agent.plan_task` — validates and records a bounded 1–8 step plan before multi-step work.
 - `device.perform_android_action` — one unified Android action endpoint: tap, swipe, type into the focused field, click visible text, back, home or recents.
@@ -24,6 +24,7 @@ The default prompt exposes seven core tools, not the full registry:
 - `device.read_workspace_file` — read a file in that selected workspace.
 - `device.create_workspace_text_file` — create a new UTF-8 file in that selected workspace and read it back.
 - `agent.memory_search` — search recent encrypted conversation history and up to five relevant verified skills. Conversation turns are persisted automatically.
+- `agent.cli_hub` — discover and load optional tools on demand; the full optional registry is not injected into every prompt.
 
 The system prompt prescribes the loop: inspect screen → plan_task → perform one action → inspect screen again and verify. The model must not claim success based only on the action return.
 
