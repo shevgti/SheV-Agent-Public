@@ -79,8 +79,8 @@ class AgentToolExecutor(
     private val postconditionVerifiers: Map<String, SuspendingAgentToolPostconditionVerifier> = emptyMap()
 ) {
     init {
-        require(maxInputChars in 1..MAX_ALLOWED_INPUT_CHARS) {
-            "Лимит входных данных должен быть от 1 до $MAX_ALLOWED_INPUT_CHARS символов"
+        require(maxInputChars >= 1) {
+            "Лимит входных данных должен быть положительным"
         }
     }
 
@@ -246,7 +246,7 @@ class AgentToolExecutor(
     }
 
     companion object {
-        const val DEFAULT_MAX_INPUT_CHARS = 8192
-        const val MAX_ALLOWED_INPUT_CHARS = 65536
+        const val DEFAULT_MAX_INPUT_CHARS = Int.MAX_VALUE
+        const val MAX_ALLOWED_INPUT_CHARS = Int.MAX_VALUE
     }
 }
