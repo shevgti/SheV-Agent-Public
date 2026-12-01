@@ -625,4 +625,47 @@ shell
         assertEquals(MegaAgentHarness.Phase.COMPLETED, report.phase)
     }
 
+    @Test
+    fun resolvesFindToolsShortNameToRegisteredCliHubTool() {
+        val cliHub = AgentToolDescriptor(
+            id = "agent.cli_hub",
+            title = "Поиск и загрузка инструментов",
+            description = "Ищет доступные инструменты",
+            capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(
+                    ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 40),
+                    ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 120)
+                )
+            )
+        )
+        var executedRequest: com.shev.agent.tools.AgentToolRequest? = null
+        var modelTurn = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    modelTurn++
+                    if (modelTurn == 1) {
+                        """{"action":"tool","tool_id":"find_tools","capability":"search","input":{"command":"find_tools","query":"search tools"}}"""
+                    } else {
+                        """{"action":"final","answer":"Инструменты найдены."}"""
+                    }
+                },
+                listOf(cliHub),
+                executeTool = { request ->
+                    executedRequest = request
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "Найден CLI Hub")
+                    )
+                }
+            ).run("Найди доступные инструменты.")
+        }
+
+        assertEquals("agent.cli_hub", executedRequest?.toolId)
+        assertEquals(AgentCapability.READ_LOCAL_DATA, executedRequest?.capability)
+        assertTrue(executedRequest?.input?.contains("\"command\":\"find_tools\"") == true)
+        assertEquals(1, report.toolCalls)
+    }
+
 }
