@@ -15,7 +15,7 @@ data class ToolInputField(
 ) {
     init {
         require(name.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,63}")))
-        require(maxLength in 1..16384)
+        // Workspace text-file creation intentionally accepts up to 512 KiB; the previous\n        // 16 KiB schema cap made createAgentToolHost() throw during registration.\n        require(maxLength in 1..(512 * 1024))
         require(minInteger == null || maxInteger == null || minInteger <= maxInteger)
         require(type == ToolInputType.STRING || allowedValues.isEmpty())
         require(type == ToolInputType.INTEGER || (minInteger == null && maxInteger == null))
