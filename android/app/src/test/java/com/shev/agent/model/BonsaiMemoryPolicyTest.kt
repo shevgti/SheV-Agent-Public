@@ -6,14 +6,14 @@ import org.junit.Test
 class BonsaiMemoryPolicyTest {
     @Test fun fourGiBAvailableStartsWithBalancedContextAndCanFallBack() {
         assertEquals(
-            listOf(1024, 2048, 512),
+            listOf(2048, 1024, 512),
             BonsaiMemoryPolicy.contextCandidates(4L * 1024L * 1024L * 1024L, lowMemory = false)
         )
     }
 
     @Test fun highMemoryTriesBalancedAndFullContextWithoutHardFiveGiBGate() {
         assertEquals(
-            listOf(2048, 4096, 1024, 512),
+            listOf(4096, 2048, 1024, 512),
             BonsaiMemoryPolicy.contextCandidates(5L * 1024L * 1024L * 1024L, lowMemory = false)
         )
     }
