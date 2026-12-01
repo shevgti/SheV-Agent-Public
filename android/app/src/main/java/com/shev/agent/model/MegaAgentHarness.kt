@@ -1,5 +1,11 @@
 package com.shev.agent.model
 
+internal object MegaAgentTokenBudgets {
+    const val DEFAULT = 512
+    const val CHAT = 256
+    const val TOOL_WORKFLOW = 1_024
+}
+
 import com.google.gson.JsonParser
 import com.shev.agent.AgentCapability
 import com.shev.agent.tools.AgentToolDescriptor
@@ -26,7 +32,7 @@ internal class MegaAgentHarness(
     data class Limits(
         val maxModelCalls: Int = 16,
         val maxToolSteps: Int = 8,
-        val maxTokensPerCall: Int = 512,
+        val maxTokensPerCall: Int = MegaAgentTokenBudgets.DEFAULT,
         val maxRequestChars: Int = 4_000,
         val maxContextChars: Int = 4_000,
         val maxToolOutputChars: Int = 4_000
