@@ -752,36 +752,36 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             .getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val memoryInfo = android.app.ActivityManager.MemoryInfo()
         activityManager.getMemoryInfo(memoryInfo)
-        val minimumFreeMemory = 5L * 1024L * 1024L * 1024L
-        check(!memoryInfo.lowMemory && memoryInfo.availMem >= minimumFreeMemory) {
-            "Для запуска Bonsai нужно около 5 ГБ свободной оперативной памяти. Сейчас доступно ${memoryInfo.availMem / (1024L * 1024L * 1024L)} ГБ."
+        val candidates = BonsaiMemoryPolicy.contextCandidates(
+            availableBytes = memoryInfo.availMem,
+            lowMemory = memoryInfo.lowMemory
+        )
+        check(candidates.isNotEmpty()) {
+            "Для запуска Bonsai нужно не менее 2,5 ГБ свободной оперативной памяти. " +
+                "Сейчас доступно ${"%.1f".format(java.util.Locale.US, memoryInfo.availMem / (1024.0 * 1024.0 * 1024.0))} ГБ."
         }
-        fun loadAndSmokeTest(contextSize: Int): BonsaiNativeBackend {
-            val backend = BonsaiNativeBackend.load(
-                bonsaiInstaller.installedRuntimeLibDirectory(),
-                bonsaiInstaller.installedModelFile(),
-                contextSize = contextSize
-            )
+        var lastFailure: Exception? = null
+        for (contextSize in candidates) {
             try {
-                val smoke = backend.generate("Ответь одним словом: готов", 16)
-                check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации при контексте $contextSize." }
-                return backend
+                val backend = BonsaiNativeBackend.load(
+                    bonsaiInstaller.installedRuntimeLibDirectory(),
+                    bonsaiInstaller.installedModelFile(),
+                    contextSize = contextSize
+                )
+                try {
+                    val smoke = backend.generate("Ответь одним словом: готов", 12)
+                    check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации при контексте $contextSize." }
+                    return backend
+                } catch (failure: Exception) {
+                    backend.close()
+                    throw failure
+                }
             } catch (failure: Exception) {
-                backend.close()
-                throw failure
+                lastFailure?.let(failure::addSuppressed)
+                lastFailure = failure
             }
         }
-
-        return try {
-            loadAndSmokeTest(4096)
-        } catch (expandedFailure: Exception) {
-            try {
-                loadAndSmokeTest(2048)
-            } catch (fallbackFailure: Exception) {
-                fallbackFailure.addSuppressed(expandedFailure)
-                throw fallbackFailure
-            }
-        }
+        throw IllegalStateException("Не удалось запустить Bonsai даже с уменьшенным контекстом.", lastFailure)
     }
 
     fun launchBonsai() {
