@@ -398,7 +398,7 @@ shell
     }
 
     @Test
-    fun optionalToolsAreNotInsertedIntoEveryPrompt() {
+    fun everyRegisteredToolIsAvailableInTheInitialPlannerCatalog() {
         val optionalWeather = AgentToolDescriptor(
             id = "agent.current_weather",
             title = "Погода",
@@ -430,7 +430,7 @@ shell
         }
 
         assertTrue(firstPrompt.contains("agent.cli_hub | CLI Hub"))
-        assertFalse(firstPrompt.contains("agent.current_weather"))
+        assertTrue(firstPrompt.contains("agent.current_weather | Погода"))
     }
 
     @Test
