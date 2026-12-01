@@ -752,9 +752,12 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             .getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val memoryInfo = android.app.ActivityManager.MemoryInfo()
         activityManager.getMemoryInfo(memoryInfo)
-        val minimumFreeMemory = 5L * 1024L * 1024L * 1024L
+        // 5 GiB was an overly strict hard gate: Android's availMem is only an estimate
+        // and includes reclaimable cache. Keep a safety floor, but let the native loader
+        // make the final allocation decision and fall back to a smaller context.
+        val minimumFreeMemory = 2L * 1024L * 1024L * 1024L
         check(!memoryInfo.lowMemory && memoryInfo.availMem >= minimumFreeMemory) {
-            "Для запуска Bonsai нужно около 5 ГБ свободной оперативной памяти. Сейчас доступно ${memoryInfo.availMem / (1024L * 1024L * 1024L)} ГБ."
+            "Android сообщает о критически низкой памяти. Сейчас доступно примерно ${memoryInfo.availMem / (1024L * 1024L * 1024L)} ГБ. Закрой тяжёлые приложения и повтори запуск."
         }
         fun loadAndSmokeTest(contextSize: Int): BonsaiNativeBackend {
             val backend = BonsaiNativeBackend.load(
@@ -917,7 +920,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             mutableState.update { it.copy(error = "Bonsai не загружена в память. Нажми «Запустить Bonsai» в карточке основного интеллекта.") }
             return
         }
-        mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + "Вы: $message") }
+        mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + formatLiveMessage("Вы", message)) }
         val conversationContext = mutableState.value.messages.takeLast(12).joinToString("\n")
         responseJob = viewModelScope.launch(Dispatchers.IO) {
             val userId = UUID.randomUUID().toString()
@@ -983,12 +986,17 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 )
                 dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_COMPLETE)
-                mutableState.update { it.copy(messages = it.messages + "SheV: $answer") }
+                mutableState.update { it.copy(messages = it.messages + formatLiveMessage("SheV", answer)) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
-                mutableState.update { it.copy(error = failure.message ?: "Ошибка генерации Bonsai.") }
+                val detail = failure.message?.takeIf { it.isNotBlank() } ?: failure.javaClass.simpleName
+                val friendly = if (detail.equals("Failed requirement", ignoreCase = true) ||
+                    detail.equals("Failed requirement.", ignoreCase = true)) {
+                    "Bonsai отклонила внутренние параметры генерации (Failed requirement). Это ошибка проверки параметров, а не нехватка свободной RAM. Перезапусти модель; если повторится, отправь диагностику."
+                } else detail
+                mutableState.update { it.copy(error = "Ошибка Bonsai: $friendly") }
             } finally {
                 mutableState.update { it.copy(busy = false) }
             }
@@ -3037,7 +3045,15 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private fun formatMessage(message: ConversationMessageEntity): String {
         val speaker = if (message.role == ConversationContextBuilder.ROLE_USER) "Вы" else "SheV"
         val suffix = if (message.status != ConversationContextBuilder.STATUS_COMPLETE) " (не завершено)" else ""
-        return "$speaker: ${message.content}$suffix"
+        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(message.createdAtEpochMillis))
+        return "$speaker: ${message.content}$suffix\n⏱ $time"
+    }
+
+    private fun formatLiveMessage(speaker: String, content: String): String {
+        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date())
+        return "$speaker: $content\n⏱ $time"
     }
 
     override fun onCleared() {
