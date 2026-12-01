@@ -2700,7 +2700,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             resultLimit = (bonsaiBackend?.contextSize ?: 4096).div(256).coerceAtLeast(8)
                         )
                         val matches = memoryResult.entries.map { entry ->
-                            "${entry.role} · ${java.time.Instant.ofEpochMilli(entry.createdAtEpochMillis)}\\n${entry.text}"
+                            "${entry.role} · ${java.time.Instant.ofEpochMilli(entry.createdAtEpochMillis)}\n${entry.text}"
                         }
                         val relevantSkills = skillLibrary.retrieveFor(query, limit = 5)
                             .map { skill -> "Навык: ${skill.title}\n${skill.summary}\n${skill.instructions.take(700)}" }
