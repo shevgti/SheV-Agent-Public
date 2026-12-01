@@ -92,7 +92,7 @@ internal class MegaAgentHarness(
         val boundedRequest = request.take(limits.maxRequestChars)
         val context = conversationContext.takeLast(limits.maxContextChars)
         val skills = verifiedSkillContext
-        val catalog = buildCatalog()
+        val catalog = buildCatalog(boundedRequest)
         val observations = mutableListOf<Observation>()
         val seenCalls = mutableSetOf<String>()
         var modelCalls = 0
@@ -348,12 +348,34 @@ internal class MegaAgentHarness(
     }
 
     /** Every registered host tool is available to the planner; schemas remain authoritative. */
-    private fun buildCatalog(): String = tools
-        .joinToString("\n") { descriptor ->
-            val capabilities = descriptor.capabilities.joinToString(",") { it.name }
-            "${descriptor.id} | ${descriptor.title} | capability=$capabilities | schema=${descriptor.inputSchema?.describe() ?: "нет схемы"} | ${descriptor.description}"
+    private fun buildCatalog(request: String): String {
+        val text = request.lowercase()
+        val memoryIntent = listOf("памят", "вспомни", "memory", "recall").any { it in text }
+        val discovery = tools.filter { it.id == "agent.cli_hub" }
+        val relevant = when {
+            memoryIntent -> tools.filter { it.id == "agent.memory_search" }
+            else -> {
+                val meaningfulTerms = Regex("[\\p{L}\\p{N}]{4,}")
+                    .findAll(text)
+                    .map { it.value }
+                    .filterNot { it in setOf("пожалуйста", "проверь", "проверьте", "сделай", "свою", "свой", "мне", "нужно", "можешь") }
+                    .toSet()
+                tools.filter { descriptor ->
+                    val searchable = "${descriptor.id} ${descriptor.title} ${descriptor.description}".lowercase()
+                    meaningfulTerms.any { term -> term in searchable }
+                }
+            }
         }
-        .ifBlank { "Инструменты недоступны." }
+        // Keep the full registry executable in this run; only the prompt catalog is
+        // narrowed to relevant tools plus discovery. This preserves context for the task.
+        return (relevant + discovery)
+            .distinctBy { it.id }
+            .joinToString("\\n") { descriptor ->
+                val capabilities = descriptor.capabilities.joinToString(",") { it.name }
+                "${descriptor.id} | ${descriptor.title} | capability=$capabilities | schema=${descriptor.inputSchema?.describe() ?: "нет схемы"} | ${descriptor.description}"
+            }
+            .ifBlank { "Инструменты недоступны." }
+    }
 
     private fun initialPrompt(
         request: String,
