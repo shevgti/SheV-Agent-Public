@@ -18,7 +18,7 @@ internal object ConversationMemorySearch {
 
     fun search(entries: List<Entry>, query: String, resultLimit: Int): Result {
         require(resultLimit > 0)
-        val terms = tokenize(query).filterNot { it in STOP_WORDS }.toSet()
+        val terms = tokenize(query).filterNot { it in NORMALIZED_STOP_WORDS }.toSet()
         if (terms.isEmpty()) {
             return Result(entries.takeLast(resultLimit), entries.size, broadRecall = true)
         }
@@ -71,4 +71,5 @@ internal object ConversationMemorySearch {
         "что", "как", "где", "когда", "мне", "для", "это", "есть", "или", "and",
         "the", "your", "memory", "recall", "check", "search"
     )
+    private val NORMALIZED_STOP_WORDS = STOP_WORDS.map(::stemRussian).toSet()
 }
