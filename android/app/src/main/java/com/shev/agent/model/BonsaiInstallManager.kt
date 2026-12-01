@@ -73,7 +73,7 @@ class BonsaiInstallManager(context: Context) {
         check(isRuntimeInstalled()) {
             "Встроенный Bonsai-движок для ABI $abi отсутствует в APK. Установи корректную сборку MegaAgent."
         }
-        onProgress(Progress("Встроенный ARM64-движок проверен", 1L, 1L))
+        onProgress(Progress("Встроенный Bonsai-движок проверен (ABI: $abi)", 1L, 1L))
         libraryDirectory
     }
 
