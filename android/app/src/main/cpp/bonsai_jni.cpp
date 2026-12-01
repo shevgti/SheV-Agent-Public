@@ -16,6 +16,11 @@ struct BonsaiHandle {
     int threads = 4;
     bool opencl = false;
     std::string acceleration_status;
+    int last_prompt_tokens = 0;
+    int last_generated_tokens = 0;
+    long long last_context_create_ms = 0;
+    long long last_prompt_ms = 0;
+    long long last_generation_ms = 0;
 };
 
 static std::mutex model_log_mutex;
@@ -181,6 +186,11 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
         }
     }
     const auto generation_done = BonsaiClock::now();
+    handle->last_prompt_tokens = token_count;
+    handle->last_generated_tokens = generated_tokens;
+    handle->last_context_create_ms = std::chrono::duration_cast<std::chrono::milliseconds>(context_ready - context_start).count();
+    handle->last_prompt_ms = std::chrono::duration_cast<std::chrono::milliseconds>(prefill_done - prefill_start).count();
+    handle->last_generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(generation_done - generation_start).count();
     llama_sampler_free(sampler);
     llama_free(context);
     const auto cleanup_done = BonsaiClock::now();
@@ -207,7 +217,16 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_shev_agent_model_BonsaiJni_nativeRuntimeInfo(JNIEnv * env, jclass, jlong raw) {
     auto * handle = reinterpret_cast<BonsaiHandle *>(raw);
     if (!handle) return env->NewStringUTF("Bonsai runtime не загружен.");
-    return env->NewStringUTF(handle->acceleration_status.c_str());
+    const double generation_tps = handle->last_generation_ms > 0
+        ? 1000.0 * handle->last_generated_tokens / handle->last_generation_ms : 0.0;
+    const std::string report = handle->acceleration_status +
+        "; последний запрос: context=" + std::to_string(handle->last_context_create_ms) +
+        " мс, prompt=" + std::to_string(handle->last_prompt_tokens) + " токенов/" +
+        std::to_string(handle->last_prompt_ms) + " мс, ответ=" +
+        std::to_string(handle->last_generated_tokens) + " токенов/" +
+        std::to_string(handle->last_generation_ms) + " мс (" +
+        std::to_string(generation_tps) + " ток/с)";
+    return env->NewStringUTF(report.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL
