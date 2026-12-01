@@ -2685,17 +2685,23 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     if (query.isBlank()) {
                         AgentToolResult(false, "Укажи, что именно искать в локальной памяти.", "QUERY_REQUIRED")
                     } else {
-                        val matches = dao.getRecentCompletedConversationMessages(120)
-                            .asReversed()
-                            .mapNotNull { message ->
-                                val plaintext = runCatching { LocalMessageCipher.decrypt(message.content) }.getOrNull()
-                                    ?: return@mapNotNull null
-                                if (plaintext.contains(query, ignoreCase = true)) {
-                                    val role = if (message.role == ConversationContextBuilder.ROLE_USER) "Пользователь" else "MegaAgent"
-                                    "$role · ${java.time.Instant.ofEpochMilli(message.createdAtEpochMillis)}\n${plaintext.take(900)}"
-                                } else null
-                            }
-                            .takeLast(8)
+                        val archive = dao.getAllCompletedConversationMessages().mapNotNull { message ->
+                            val plaintext = runCatching { LocalMessageCipher.decrypt(message.content) }.getOrNull()
+                                ?: return@mapNotNull null
+                            ConversationMemorySearch.Entry(
+                                role = if (message.role == ConversationContextBuilder.ROLE_USER) "Пользователь" else "MegaAgent",
+                                text = plaintext,
+                                createdAtEpochMillis = message.createdAtEpochMillis
+                            )
+                        }
+                        val memoryResult = ConversationMemorySearch.search(
+                            archive,
+                            query,
+                            resultLimit = (bonsaiBackend?.contextSize ?: 4096).div(256).coerceAtLeast(8)
+                        )
+                        val matches = memoryResult.entries.map { entry ->
+                            "${entry.role} · ${java.time.Instant.ofEpochMilli(entry.createdAtEpochMillis)}\\n${entry.text}"
+                        }
                         val relevantSkills = skillLibrary.retrieveFor(query, limit = 5)
                             .map { skill -> "Навык: ${skill.title}\n${skill.summary}\n${skill.instructions.take(700)}" }
                         val resultSections = buildList {
@@ -2709,7 +2715,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         AgentToolResult(
                             true,
                             resultSections.joinToString("\n\n").ifBlank {
-                                "В последних 120 завершённых сообщениях и проверенной библиотеке навыков совпадений по запросу «$query» не найдено."
+                                if (memoryResult.broadRecall) "В локальной истории пока нет сохранённых завершённых сообщений." else "В локальной истории и проверенной библиотеке навыков совпадений по запросу «$query» не найдено."
                             }
                         )
                     }
