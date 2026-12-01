@@ -218,4 +218,5 @@ jobs:
           emulator-boot-timeout: 900
           script: |
             test "$(adb shell getprop ro.product.cpu.abi | tr -d '\\r')" = "x86_64"
+            cd android
             gradle --no-daemon connectedDebugAndroidTest --stacktrace
