@@ -133,8 +133,10 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
     if (!handle->context) {
         auto context_params = llama_context_default_params();
         context_params.n_ctx = handle->context_size;
-        context_params.n_batch = std::min<uint32_t>(handle->context_size, std::max<uint32_t>(256, static_cast<uint32_t>(token_count)));
-        context_params.n_ubatch = context_params.n_batch;
+        // The first smoke-test prompt is short, but later chat prompts can be much longer.
+        // Reserve a full context-sized batch once so reuse never inherits a tiny first batch.
+        context_params.n_batch = handle->context_size;
+        context_params.n_ubatch = std::min<uint32_t>(512, handle->context_size);
         context_params.n_threads = handle->threads;
         context_params.n_threads_batch = handle->threads;
         handle->context = llama_init_from_model(handle->model, context_params);
