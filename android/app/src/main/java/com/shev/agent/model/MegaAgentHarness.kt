@@ -26,8 +26,8 @@ internal class MegaAgentHarness(
     data class Limits(
         val maxModelCalls: Int = Int.MAX_VALUE,
         val maxToolSteps: Int = Int.MAX_VALUE,
-        // Bound each decode so the model cannot spend the whole 4K context generating one reply.
-        val maxTokensPerCall: Int = 256,
+        // Native runtime caps generation to remaining context; avoid truncating tool-call JSON.
+        val maxTokensPerCall: Int = Int.MAX_VALUE,
         val maxRequestChars: Int = Int.MAX_VALUE,
         val maxContextChars: Int = Int.MAX_VALUE,
         val maxToolOutputChars: Int = Int.MAX_VALUE
@@ -449,10 +449,14 @@ internal class MegaAgentHarness(
                 ?.takeIf { it.isNotBlank() }?.let { Decision.Final(it) }
             "tool" -> {
                 val id = json.get("tool_id")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+                val input = json.get("input") ?: return null
+                val inputText = input.asStringOrJson()
+                // Local models sometimes emit the short command name rather than the
+                // registered host tool ID. Resolve only aliases backed by this registry.
+                resolveNamedTool(id, inputText)?.let { return it }
                 val capabilityName = json.get("capability")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
                 val capability = runCatching { AgentCapability.valueOf(capabilityName) }.getOrNull() ?: return null
-                val input = json.get("input") ?: return null
-                return Decision.Tool(id, capability, input.asStringOrJson())
+                return Decision.Tool(id, capability, inputText)
             }
         }
 
@@ -521,7 +525,7 @@ internal class MegaAgentHarness(
                     tools.firstOrNull { it.id.endsWith("web_search") }
                 "shell", "sandbox" ->
                     tools.firstOrNull { it.id == "agent.sandbox" }
-                "agent_status", "status" ->
+                "agent_status", "status", "find_tools", "load_tool", "cli_hub" ->
                     tools.firstOrNull { it.id == "agent.cli_hub" }
                 else -> null
             } ?: return null
@@ -544,6 +548,8 @@ internal class MegaAgentHarness(
         if (normalized in setOf("agent_status", "status")) {
             inputObject.addProperty("command", "status")
         }
+        if (normalized == "find_tools") inputObject.addProperty("command", "find_tools")
+        if (normalized == "load_tool") inputObject.addProperty("command", "load_tool")
         if (inputObject.has("file_name") && !inputObject.has("fileName")) {
             inputObject.add("fileName", inputObject.remove("file_name"))
         }
