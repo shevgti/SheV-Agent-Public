@@ -958,26 +958,35 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     descriptors = emptyList()
                     skills = ""
                 }
-                val harness = MegaAgentHarness(
-                    model = backend,
-                    tools = descriptors,
-                    executeTool = { request: AgentToolRequest ->
-                        val activeExecutor = executor
-                            ?: throw IllegalStateException("Инструменты не инициализированы для обычного диалога.")
-                        val activeContext = context
-                            ?: throw IllegalStateException("Контекст разрешений не инициализирован для обычного диалога.")
-                        val runAllowlist = descriptors.mapTo(linkedSetOf()) { it.id }
-                        activeExecutor.executeSuspendingForAgent(runAllowlist, request, activeContext)
-                    },
-                    // Short chat turns should return promptly; tool workflows retain
-                    // enough output budget for structured calls and bounded repair.
-                    limits = MegaAgentHarness.Limits(maxTokensPerCall = if (needsTools) MegaAgentTokenBudgets.TOOL_WORKFLOW else MegaAgentTokenBudgets.CHAT)
-                )
-                val answer = harness.run(
-                    request = message,
-                    conversationContext = conversationContext,
-                    verifiedSkillContext = skills
-                ).answer
+                val answer = if (!needsTools) {
+                    // Plain conversation should use the native chat path directly:
+                    // no forced JSON tool protocol, parser/repair loop or tiny answer budget.
+                    backend.generate(
+                        "Ответь естественно, полно и по-русски, если пользователь пишет по-русски. " +
+                            "Не повторяй шаблонные фразы. Если вопрос обычный и инструменты не нужны, " +
+                            "дай прямой содержательный ответ.\nИстория:\n$conversationContext\nПользователь: $message",
+                        MegaAgentTokenBudgets.CHAT
+                    )
+                } else {
+                    val harness = MegaAgentHarness(
+                        model = backend,
+                        tools = descriptors,
+                        executeTool = { request: AgentToolRequest ->
+                            val activeExecutor = executor
+                                ?: throw IllegalStateException("Инструменты не инициализированы для выполнения задачи.")
+                            val activeContext = context
+                                ?: throw IllegalStateException("Контекст разрешений не инициализирован для выполнения задачи.")
+                            val runAllowlist = descriptors.mapTo(linkedSetOf()) { it.id }
+                            activeExecutor.executeSuspendingForAgent(runAllowlist, request, activeContext)
+                        },
+                        limits = MegaAgentHarness.Limits(maxTokensPerCall = MegaAgentTokenBudgets.TOOL_WORKFLOW)
+                    )
+                    harness.run(
+                        request = message,
+                        conversationContext = conversationContext,
+                        verifiedSkillContext = skills
+                    ).answer
+                }
                 check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
                 dao.appendConversationMessage(
                     ConversationMessageEntity(
