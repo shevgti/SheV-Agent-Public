@@ -2176,7 +2176,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentToolDescriptor(
                     id = "agent.memory_search",
                     title = "Поиск по памяти",
-                    description = "Ищет совпадения в последних завершённых сообщениях локальной зашифрованной истории; возвращает только расшифрованные совпадения по запросу пользователя",
+                    description = "Ищет по всей локальной зашифрованной истории и возвращает расшифрованный релевантный контекст",
                     capabilities = setOf(AgentCapability.READ_LOCAL_DATA),
                     inputSchema = ToolInputSchema(
                         listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 200))
@@ -2706,10 +2706,10 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             .map { skill -> "Навык: ${skill.title}\n${skill.summary}\n${skill.instructions.take(700)}" }
                         val resultSections = buildList {
                             if (matches.isNotEmpty()) {
-                                add("Совпадения в последних 120 сообщениях (${matches.size}):\n" + matches.joinToString("\n\n"))
+                                add("Совпадения во всей локальной истории: ${memoryResult.totalMatches} (показано ${matches.size}):\n" + matches.joinToString("\n\n"))
                             }
                             if (relevantSkills.isNotEmpty()) {
-                                add("Релевантные проверенные навыки (не более пяти):\n" + relevantSkills.joinToString("\n\n"))
+                                add("Релевантные проверенные навыки:\n" + relevantSkills.joinToString("\n\n"))
                             }
                         }
                         AgentToolResult(
