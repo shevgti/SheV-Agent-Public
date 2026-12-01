@@ -971,7 +971,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     },
                     // Short chat turns should return promptly; tool workflows retain
                     // enough output budget for structured calls and bounded repair.
-                    limits = MegaAgentHarness.Limits(maxTokensPerCall = if (needsTools) 1_024 else 256)
+                    limits = MegaAgentHarness.Limits(maxTokensPerCall = if (needsTools) MegaAgentTokenBudgets.TOOL_WORKFLOW else MegaAgentTokenBudgets.CHAT)
                 )
                 val answer = harness.run(
                     request = message,
