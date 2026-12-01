@@ -10,6 +10,12 @@ import com.shev.agent.tools.AgentToolResult
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 
+internal object MegaAgentTokenBudgets {
+    const val DEFAULT = 512
+    const val CHAT = 256
+    const val TOOL_WORKFLOW = 1_024
+}
+
 /**
  * MegaAgent's own execution harness for Bonsai 4B.
  *
@@ -26,7 +32,7 @@ internal class MegaAgentHarness(
     data class Limits(
         val maxModelCalls: Int = 16,
         val maxToolSteps: Int = 8,
-        val maxTokensPerCall: Int = 1_536,
+        val maxTokensPerCall: Int = MegaAgentTokenBudgets.DEFAULT,
         val maxRequestChars: Int = 4_000,
         val maxContextChars: Int = 4_000,
         val maxToolOutputChars: Int = 4_000
