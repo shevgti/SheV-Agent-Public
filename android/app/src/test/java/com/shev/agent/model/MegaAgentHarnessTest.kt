@@ -429,7 +429,7 @@ shell
             ).run("Привет!")
         }
 
-        assertTrue(firstPrompt.contains("agent.cli_hub"))
+        assertTrue(firstPrompt.contains("agent.cli_hub | CLI Hub"))
         assertFalse(firstPrompt.contains("agent.current_weather"))
     }
 
