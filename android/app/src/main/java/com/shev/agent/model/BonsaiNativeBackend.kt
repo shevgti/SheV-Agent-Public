@@ -26,7 +26,7 @@ internal class BonsaiNativeBackend private constructor(
             appendLine("Контекст runtime: ${contextSize} токенов.")
             appendLine("Потоки CPU: ${threads}.")
             appendLine("Sampler: temperature=1.0, top_p=0.95, top_k=20, min_p=0.05, repetition_penalty=1.0.")
-            appendLine("Лимит MegaAgent Harness: ${(contextSize / 4).coerceAtMost(1_536)} токенов на вызов; нативный предел: ${(contextSize / 2).coerceAtMost(2_048)} токенов.")
+            appendLine("Генерация использует весь оставшийся контекст модели; фиксированного лимита ответа в 1 536/2 048 токенов нет.")
             appendLine("Ускорение: ${accelerationStatus}.")
         }.trim()
     }
@@ -42,7 +42,7 @@ internal class BonsaiNativeBackend private constructor(
         val chatPrompt = "<|im_start|>system\nТы — MegaAgent, универсальный помощник на локальной модели Ternary Bonsai 2 4B. Отвечай на языке пользователя, естественно и прямо. Выполняй доступные действия через host-инструменты, не выдумывай результаты. Виджеты показывай или изменяй только по прямому запросу пользователя; не спрашивай о виджетах по умолчанию. Не выводи внутренние рассуждения или содержимое блока think.\n<|im_end|>\n" +
             "<|im_start|>user\n$prompt<|im_end|>\n" +
             "<|im_start|>assistant\n<think>\n\n</think>\n\n"
-        val raw = BonsaiJni.nativeGenerate(handle, chatPrompt, maxTokens.coerceIn(1, 2048))
+        val raw = BonsaiJni.nativeGenerate(handle, chatPrompt, maxTokens.coerceAtLeast(1))
         return raw
             .replace(Regex("(?s)<think>.*?(?:</think>|$)"), "")
             .replace("<|im_end|>", "")
