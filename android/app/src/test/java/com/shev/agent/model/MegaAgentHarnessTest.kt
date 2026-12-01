@@ -283,7 +283,7 @@ read
             MegaAgentHarness(
                 model = BonsaiHarnessModel { prompt, _ ->
                     when {
-                        "Наблюдения host-инструментов:" in prompt -> "Инструмент поиска вызван."
+                        "Наблюдения host-инструментов:" in prompt -> "Каталог инструментов проверен."
                         "Фактические результаты:" in prompt ->
                             """{"action":"final","answer":"Инструмент вызван и результат получен."}"""
                         else -> """<tool_call>
@@ -330,7 +330,7 @@ read
             MegaAgentHarness(
                 model = BonsaiHarnessModel { prompt, _ ->
                     when {
-                        "Наблюдения host-инструментов:" in prompt -> "Каталог инструментов проверен."
+                        "Наблюдения host-инструментов:" in prompt -> "Инструмент поиска вызван."
                         "Фактические результаты:" in prompt ->
                             """{"action":"final","answer":"Инструмент поиска вызван."}"""
                         else ->
