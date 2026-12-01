@@ -497,7 +497,25 @@ internal class MegaAgentHarness(
         val toolName = parameter("tool_name")
             ?: Regex("(?is)<function\\s*=\\s*([^>\\s]+)").find(text)?.groupValues?.get(1)
             ?: return null
-        val arguments = parameter("arguments") ?: parameter("input") ?: "{}"
+        val arguments = parameter("arguments") ?: parameter("input") ?: run {
+            // Qwen's native template can emit one XML parameter per JSON input field:
+            // <function=agent.cli_hub><parameter=command>find_tools</parameter>...
+            // Preserve each field instead of silently replacing the arguments with {}.
+            val parameterPattern = Regex(
+                "(?is)<parameter\\s*=\\s*([A-Za-z][A-Za-z0-9_]*)\\s*>(.*?)(?:</parameter\\s*>|(?=<parameter\\s*=|</function|</tool_call|$))"
+            )
+            val input = com.google.gson.JsonObject()
+            parameterPattern.findAll(text).forEach { match ->
+                val key = match.groupValues[1]
+                val rawValue = match.groupValues[2].trim()
+                val parsedValue = runCatching { JsonParser.parseString(rawValue) }.getOrNull()
+                input.add(
+                    key,
+                    parsedValue ?: com.google.gson.JsonPrimitive(rawValue)
+                )
+            }
+            input.toString()
+        }
         return resolveNamedTool(toolName.trim(), arguments)
     }
 
