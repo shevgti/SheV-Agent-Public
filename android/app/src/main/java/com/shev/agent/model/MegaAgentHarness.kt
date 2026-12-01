@@ -351,6 +351,7 @@ internal class MegaAgentHarness(
     private val coreToolIds = setOf(
         "agent.plan_task",
         "agent.memory_search",
+        "agent.cli_hub",
         "device.list_workspace_files",
         "device.inspect_visible_screen",
         "device.read_workspace_file",
