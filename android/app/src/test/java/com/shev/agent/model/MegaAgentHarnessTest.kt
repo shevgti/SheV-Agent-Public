@@ -20,6 +20,11 @@ import kotlinx.coroutines.withContext
 import org.junit.Test
 
 class MegaAgentHarnessTest {
+    @Test
+    fun defaultModelCallBudgetDoesNotDecodeTheEntireRemainingContext() {
+        assertEquals(512, MegaAgentHarness.Limits().maxTokensPerCall)
+    }
+
     private val searchTool = AgentToolDescriptor(
         id = "agent.web_search",
         title = "Поиск в интернете",
