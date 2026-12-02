@@ -944,11 +944,11 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     val compactContext = conversationContext.takeLast(6_000)
                     val plainPrompt = buildString {
                         if (compactContext.isNotBlank()) {
-                            append("Краткий контекст предыдущего диалога (справочно):\\n")
-                            append(compactContext).append("\\n")
+                            append("Краткий контекст предыдущего диалога (справочно):\n")
+                            append(compactContext).append("\n")
                         }
-                        append("Текущий запрос пользователя:\\n").append(message)
-                        append("\\nОтветь естественно, прямо и кратко. Не вызывай инструменты и не описывай внутренние процессы.")
+                        append("Текущий запрос пользователя:\n").append(message)
+                        append("\nОтветь естественно, прямо и кратко. Не вызывай инструменты и не описывай внутренние процессы.")
                     }
                     val answer = backend.generate(plainPrompt, 192).trim()
                     check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
