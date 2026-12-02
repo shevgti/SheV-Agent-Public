@@ -950,7 +950,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         append("Текущий запрос пользователя:\n").append(message)
                         append("\nОтветь естественно, прямо и кратко. Не вызывай инструменты и не описывай внутренние процессы.")
                     }
-                    val answer = backend.generate(plainPrompt, 192).trim()
+                    val answer = backend.generate(plainPrompt, 1024).trim()
                     check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
                     dao.appendConversationMessage(
                         ConversationMessageEntity(
