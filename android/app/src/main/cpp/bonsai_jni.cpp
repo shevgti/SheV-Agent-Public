@@ -157,7 +157,18 @@ Java_com_shev_agent_model_BonsaiJni_nativeGenerate(JNIEnv * env, jclass, jlong r
     llama_sampler_chain_add(sampler, llama_sampler_init_temp(1.0f));
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
-    int status = llama_decode(context, llama_batch_get_one(tokens.data(), token_count));
+    int status = 0;
+    const int prefill_batch = std::max(1, std::min(512, static_cast<int>(handle->context_size)));
+    // Prefill long prompts in bounded chunks because n_batch is deliberately smaller
+    // than n_ctx on Android. The final chunk leaves logits for the next sampling step.
+    for (int offset = 0; offset < token_count; offset += prefill_batch) {
+        const int chunk = std::min(prefill_batch, token_count - offset);
+        status = llama_decode(
+            context,
+            llama_batch_get_one(tokens.data() + offset, chunk)
+        );
+        if (status != 0) break;
+    }
     if (status == 0) {
         const int generation_limit = std::max(1, std::min(
             static_cast<int>(max_tokens),
