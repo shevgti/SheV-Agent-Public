@@ -24,8 +24,8 @@ internal class MegaAgentHarness(
     private val limits: Limits = Limits()
 ) {
     data class Limits(
-        val maxModelCalls: Int = Int.MAX_VALUE,
-        val maxToolSteps: Int = Int.MAX_VALUE,
+        val maxModelCalls: Int = 6,
+        val maxToolSteps: Int = 8,
         // Native runtime caps generation to remaining context; avoid truncating tool-call JSON.
         val maxTokensPerCall: Int = 512,
         val maxRequestChars: Int = Int.MAX_VALUE,
