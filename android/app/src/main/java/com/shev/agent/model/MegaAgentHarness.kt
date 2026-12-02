@@ -27,7 +27,7 @@ internal class MegaAgentHarness(
         val maxModelCalls: Int = Int.MAX_VALUE,
         val maxToolSteps: Int = Int.MAX_VALUE,
         // Native runtime caps generation to remaining context; avoid truncating tool-call JSON.
-        val maxTokensPerCall: Int = 512,
+        val maxTokensPerCall: Int = Int.MAX_VALUE,
         val maxRequestChars: Int = Int.MAX_VALUE,
         val maxContextChars: Int = Int.MAX_VALUE,
         val maxToolOutputChars: Int = Int.MAX_VALUE
