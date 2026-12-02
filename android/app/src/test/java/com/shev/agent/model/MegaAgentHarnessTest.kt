@@ -22,7 +22,10 @@ import org.junit.Test
 class MegaAgentHarnessTest {
     @Test
     fun defaultModelCallBudgetIsBounded() {
-        assertEquals(512, MegaAgentHarness.Limits().maxTokensPerCall)
+        val limits = MegaAgentHarness.Limits()
+        assertEquals(6, limits.maxModelCalls)
+        assertEquals(8, limits.maxToolSteps)
+        assertEquals(512, limits.maxTokensPerCall)
     }
 
     private val searchTool = AgentToolDescriptor(
