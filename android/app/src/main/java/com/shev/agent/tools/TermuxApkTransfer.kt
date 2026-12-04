@@ -50,7 +50,7 @@ internal class TermuxApkTransfer(private val context: Context) {
         val token = UUID.randomUUID().toString().replace("-", "")
         val server = try {
             ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).apply {
-                soTimeout = TRANSFER_TIMEOUT_MS
+                soTimeout = TRANSFER_TIMEOUT_MS.toInt()
             }
         } catch (failure: Exception) {
             return TermuxApkImportResult(error = "Не удалось открыть локальный канал передачи APK: " + (failure.message ?: "ошибка"))
@@ -115,7 +115,7 @@ internal class TermuxApkTransfer(private val context: Context) {
         expectedSha256: String
     ): UploadResult {
         server.accept().use { socket ->
-            socket.soTimeout = TRANSFER_TIMEOUT_MS
+            socket.soTimeout = TRANSFER_TIMEOUT_MS.toInt()
             val input = socket.getInputStream()
             val requestLine = readHttpLine(input)
             val headers = linkedMapOf<String, String>()
