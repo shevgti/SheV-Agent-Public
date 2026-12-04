@@ -978,7 +978,12 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 val answer = harness.run(
                     request = message,
                     conversationContext = conversationContext,
-                    verifiedSkillContext = skills
+                    verifiedSkillContext = skills,
+                    onProgress = { progress ->
+                        mutableState.update {
+                            it.copy(streamingMessage = "MegaAgent: ${progress.message}")
+                        }
+                    }
                 ).answer
                 check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
                 dao.appendConversationMessage(
@@ -998,7 +1003,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
                 mutableState.update { it.copy(error = failure.message ?: "Ошибка генерации Bonsai.") }
             } finally {
-                mutableState.update { it.copy(busy = false) }
+                mutableState.update { it.copy(busy = false, streamingMessage = null) }
             }
         }
     }
