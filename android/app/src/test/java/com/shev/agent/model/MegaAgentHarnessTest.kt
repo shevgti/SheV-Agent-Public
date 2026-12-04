@@ -26,7 +26,7 @@ class MegaAgentHarnessTest {
         assertEquals(96, limits.maxModelCalls)
         assertEquals(64, limits.maxToolSteps)
         assertEquals(512, limits.maxTokensPerCall)
-        assertEquals(15 * 60 * 1_000L, limits.maxRunDurationMillis)
+        assertEquals(30 * 60 * 1_000L, limits.maxRunDurationMillis)
         assertEquals(60_000L, limits.maxToolExecutionMillis)
         assertEquals(4, limits.maxConsecutiveFailures)
         assertEquals(32_768, limits.maxRequestChars)
