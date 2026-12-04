@@ -1,6 +1,7 @@
 package com.shev.agent.tools
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -126,6 +127,8 @@ internal class TermuxProjectTransfer(private val context: Context) {
             )
             if (result.succeeded) withTimeout(TRANSFER_TIMEOUT_MS) { serverTask.await() }
             result
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             TermuxBuildResult(-1, "", "", "Ошибка локальной передачи проекта: " + (failure.message ?: "ошибка"))
         } finally {
