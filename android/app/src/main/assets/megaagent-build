@@ -1,0 +1,177 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
+SDK_ROOT="$HOME_DIR/android-sdk"
+BUILD_TOOLS_VERSION="37.0.0"
+SDK_REVISION="9123335"
+SDK_TOOLS_SHA256="0bebf59339eaa534f4217f8aa0972d14dc49e7207be225511073c661ae01da0a"
+NATIVE_TOOLS_URL="https://github.com/amirghm/android-sdk-tools-arm64/releases/download/v0.1.0/build-tools-37.0.0-android-arm64.tar.gz"
+NATIVE_TOOLS_SHA256="9b4c329c425ee88d50c20631e4f8ff57e6d6512dc09fa6bd61076a003f1ef53b"
+PROJECTS_DIR="$HOME_DIR/megaagent-projects"
+OUTPUT_DIR="$HOME_DIR/megaagent-builds"
+STATE_DIR="$HOME_DIR/.megaagent"
+JAVA_HOME="$PREFIX/lib/jvm/java-21-openjdk"
+export JAVA_HOME ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT"
+export PATH="$JAVA_HOME/bin:$PREFIX/bin:$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
+export TMPDIR="$HOME_DIR/tmp"
+mkdir -p "$TMPDIR" "$STATE_DIR/logs" "$STATE_DIR/runs"
+
+fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '[MegaAgent Builder] %s\n' "$*"; }
+
+valid_id() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]]; }
+
+doctor() {
+  local failed=0
+  log "Architecture: $(uname -m)"
+  [[ "$(uname -m)" == "aarch64" ]] || { log "FAIL: ARM64/aarch64 required"; failed=1; }
+  for tool in java gradle aapt2 aapt aidl zipalign apksigner d8; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      log "OK: $tool -> $(command -v "$tool")"
+    else
+      log "MISSING: $tool"
+      failed=1
+    fi
+  done
+  [[ -f "$SDK_ROOT/platforms/android-37/android.jar" ]] || { log "MISSING: Android API 37 platform"; failed=1; }
+  [[ -d "$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION" ]] || { log "MISSING: Build Tools $BUILD_TOOLS_VERSION"; failed=1; }
+  [[ -x "$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION/zipalign" ]] || { log "MISSING: native zipalign"; failed=1; }
+  if [[ -x "$JAVA_HOME/bin/java" ]]; then "$JAVA_HOME/bin/java" -version 2>&1 | head -n 1; fi
+  [[ "$failed" -eq 0 ]] || return 1
+  log "READY: local Android build toolchain verified"
+}
+
+bootstrap() {
+  [[ "$(uname -m)" == "aarch64" ]] || fail "This bootstrap supports ARM64/aarch64 only."
+  command -v pkg >/dev/null 2>&1 || fail "Termux pkg manager not found."
+  log "Updating Termux package indexes."
+  pkg update -y
+  log "Installing JDK, Gradle and native build prerequisites."
+  pkg install -y openjdk-21 gradle aapt aapt2 curl unzip coreutils file
+  mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/licenses"
+  local cmdline_zip="$TMPDIR/commandlinetools-linux-$SDK_REVISION.zip"
+  if [[ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]]; then
+    log "Downloading pinned Android command-line tools."
+    curl --fail --location --retry 3 --connect-timeout 20 \
+      "https://dl.google.com/android/repository/commandlinetools-linux-${SDK_REVISION}_latest.zip" \
+      -o "$cmdline_zip"
+    printf '%s  %s\n' "$SDK_TOOLS_SHA256" "$cmdline_zip" | sha256sum -c - || fail "Android command-line tools checksum mismatch."
+    local unpack="$TMPDIR/sdk-tools-unpack"
+    rm -rf "$unpack"
+    mkdir -p "$unpack"
+    unzip -q "$cmdline_zip" -d "$unpack"
+    [[ -d "$unpack/cmdline-tools" ]] || fail "Unexpected command-line tools archive layout."
+    rm -rf "$SDK_ROOT/cmdline-tools/latest"
+    mkdir -p "$SDK_ROOT/cmdline-tools/latest"
+    cp -a "$unpack/cmdline-tools/." "$SDK_ROOT/cmdline-tools/latest/"
+    chmod +x "$SDK_ROOT/cmdline-tools/latest/bin/"* 2>/dev/null || true
+    rm -rf "$unpack" "$cmdline_zip"
+  fi
+  local sdkmanager="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+  [[ -f "$sdkmanager" ]] || fail "sdkmanager was not installed."
+  log "Accepting Android SDK licenses."
+  yes | bash "$sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+  log "Installing Android API 37 and Build Tools 37.0.0."
+  bash "$sdkmanager" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-37" "build-tools;$BUILD_TOOLS_VERSION"
+  [[ -f "$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION/lib/apksigner.jar" ]] || fail "SDK apksigner.jar missing."
+  [[ -f "$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION/lib/d8.jar" ]] || fail "SDK d8.jar missing."
+  log "Installing Termux Java wrappers for apksigner and d8."
+  pkg install -y apksigner d8
+  log "Downloading pinned AOSP ARM64 native build-tools."
+  local native_archive="$TMPDIR/build-tools-$BUILD_TOOLS_VERSION-android-arm64.tar.gz"
+  local native_unpack="$TMPDIR/native-build-tools"
+  curl --fail --location --retry 3 --connect-timeout 20 "$NATIVE_TOOLS_URL" -o "$native_archive"
+  printf '%s  %s\n' "$NATIVE_TOOLS_SHA256" "$native_archive" | sha256sum -c - || fail "Native build-tools checksum mismatch."
+  rm -rf "$native_unpack"
+  mkdir -p "$native_unpack"
+  tar -xzf "$native_archive" -C "$native_unpack"
+  local source_dir="$native_unpack/build-tools/$BUILD_TOOLS_VERSION"
+  [[ -d "$source_dir" ]] || fail "Native build-tools archive has an unexpected layout."
+  local target_dir="$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION"
+  local backup_dir="$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION.google-backup"
+  mkdir -p "$backup_dir"
+  for tool in aapt aapt2 aidl zipalign dexdump split-select; do
+    [[ -f "$source_dir/$tool" ]] || fail "Native tool missing from archive: $tool"
+    if [[ -f "$target_dir/$tool" && ! -f "$backup_dir/$tool" ]]; then
+      cp -p "$target_dir/$tool" "$backup_dir/$tool"
+    fi
+    install -m 755 "$source_dir/$tool" "$target_dir/$tool"
+  done
+  rm -rf "$native_unpack" "$native_archive"
+  mkdir -p "$HOME_DIR/.gradle"
+  local gradle_props="$HOME_DIR/.gradle/gradle.properties"
+  touch "$gradle_props"
+  if grep -q '^android.aapt2FromMavenOverride=' "$gradle_props"; then
+    sed -i "s|^android.aapt2FromMavenOverride=.*|android.aapt2FromMavenOverride=$target_dir/aapt2|" "$gradle_props"
+  else
+    printf '\nandroid.aapt2FromMavenOverride=%s/aapt2\n' "$target_dir" >> "$gradle_props"
+  fi
+  if ! grep -q '^org.gradle.jvmargs=' "$gradle_props"; then
+    printf '\norg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8\n' >> "$gradle_props"
+  fi
+  log "Bootstrap finished. Running toolchain diagnostics."
+  doctor
+}
+
+build_project() {
+  local project_id="$1"
+  valid_id "$project_id" || fail "Invalid project ID."
+  local project_dir="$PROJECTS_DIR/$project_id"
+  [[ -d "$project_dir" ]] || fail "Project not found: $project_dir"
+  [[ -f "$project_dir/settings.gradle" || -f "$project_dir/settings.gradle.kts" ]] || fail "Missing settings.gradle(.kts)."
+  [[ -f "$project_dir/build.gradle" || -f "$project_dir/build.gradle.kts" ]] || fail "Missing root build.gradle(.kts)."
+  [[ -f "$project_dir/app/build.gradle" || -f "$project_dir/app/build.gradle.kts" ]] || fail "Missing app module build file."
+  [[ -f "$SDK_ROOT/platforms/android-37/android.jar" ]] || fail "Android SDK is not bootstrapped; run bootstrap first."
+  local log_file="$STATE_DIR/logs/$project_id.log"
+  local pid_file="$STATE_DIR/runs/$project_id.pid"
+  mkdir -p "$OUTPUT_DIR/$project_id"
+  cd "$project_dir"
+  if [[ ! -f local.properties ]]; then printf 'sdk.dir=%s\n' "$SDK_ROOT" > local.properties; fi
+  log "Building project $project_id"
+  set +e
+  if [[ -f ./gradlew ]]; then
+    bash ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee "$log_file"
+  else
+    gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee "$log_file"
+  fi
+  local build_status="${PIPESTATUS[0]}"
+  set -e
+  rm -f "$pid_file"
+  [[ "$build_status" -eq 0 ]] || fail "Gradle failed with exit code $build_status. Log: $log_file"
+  mapfile -t apks < <(find "$project_dir" -type f -path '*/build/outputs/apk/debug/*.apk' -size +0c | sort)
+  [[ "${#apks[@]}" -eq 1 ]] || fail "Expected exactly one non-empty debug APK, found ${#apks[@]}."
+  local apk="${apks[0]}"
+  apksigner verify --verbose "$apk" || fail "APK signature verification failed."
+  aapt dump badging "$apk" > "$OUTPUT_DIR/$project_id/apk-badging.txt"
+  grep -q '^package:' "$OUTPUT_DIR/$project_id/apk-badging.txt" || fail "APK package metadata missing."
+  cp "$apk" "$OUTPUT_DIR/$project_id/app-debug.apk"
+  sha256sum "$OUTPUT_DIR/$project_id/app-debug.apk" | tee "$OUTPUT_DIR/$project_id/SHA256SUMS.txt"
+  stat -c 'size_bytes=%s' "$OUTPUT_DIR/$project_id/app-debug.apk" > "$OUTPUT_DIR/$project_id/build-metadata.txt"
+  grep '^package:' "$OUTPUT_DIR/$project_id/apk-badging.txt" >> "$OUTPUT_DIR/$project_id/build-metadata.txt"
+  log "BUILD_VERIFIED"
+  log "APK_PATH=$OUTPUT_DIR/$project_id/app-debug.apk"
+  cat "$OUTPUT_DIR/$project_id/build-metadata.txt"
+}
+
+cancel_build() {
+  local project_id="$1"
+  valid_id "$project_id" || fail "Invalid project ID."
+  local pid_file="$STATE_DIR/runs/$project_id.pid"
+  [[ -f "$pid_file" ]] || fail "No active build PID found for $project_id."
+  local pid
+  pid="$(cat "$pid_file")"
+  [[ "$pid" =~ ^[0-9]+$ ]] || fail "Invalid build PID record."
+  kill -TERM "$pid" 2>/dev/null || fail "Could not signal build process."
+  rm -f "$pid_file"
+  log "Cancellation signal sent for $project_id."
+}
+
+case "${1:-}" in
+  doctor) doctor ;;
+  bootstrap) bootstrap ;;
+  build) [[ $# -eq 2 ]] || fail "Usage: megaagent-build build <project-id>"; build_project "$2" ;;
+  cancel) [[ $# -eq 2 ]] || fail "Usage: megaagent-build cancel <project-id>"; cancel_build "$2" ;;
+  *) fail "Allowed operations: doctor, bootstrap, build <project-id>, cancel <project-id>." ;;
+esac
