@@ -52,6 +52,8 @@ object TermuxBuildBridge {
     private val requestIds = AtomicInteger(40_000)
     private const val PREFS = "megaagent_termux"
     private const val PREF_FULL_ACCESS = "full_access_enabled"
+    private const val PREF_AUDIT_LOG = "audit_log"
+    private const val MAX_AUDIT_ENTRIES = 40
 
     fun isFullAccessEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_FULL_ACCESS, true)
@@ -61,6 +63,50 @@ object TermuxBuildBridge {
             .putBoolean(PREF_FULL_ACCESS, enabled)
             .apply()
     }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            Command.Doctor -> "doctor"
+            is Command.Build -> "build ${command.projectId}"
+            is Command.Cancel -> "cancel ${command.buildId}"
+            is Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)('[^']*'|\\"[^\\"]*\\"|[^\\s]+)"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
     private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
 
     sealed interface Availability {
@@ -97,6 +143,8 @@ object TermuxBuildBridge {
         }
         val arguments = TermuxBuildCommandPolicy.arguments(command)
             ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
         val callbackId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<TermuxBuildResult>()
         pending[callbackId] = deferred
@@ -120,12 +168,15 @@ object TermuxBuildBridge {
         }
         try {
             context.startService(intent)
-            return withTimeout(timeoutMs) { deferred.await() }
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
         } catch (failure: SecurityException) {
             return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
         } finally {
             pending.remove(callbackId)
             pendingIntent.cancel()
+            recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt)
         }
     }
 
