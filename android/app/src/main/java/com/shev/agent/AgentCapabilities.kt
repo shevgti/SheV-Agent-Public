@@ -20,7 +20,8 @@ enum class AgentCapability(
     SPEND_MONEY(CapabilityRisk.CRITICAL, "Финансовые действия", "Совершать платежи или другие операции с расходованием средств."),
     DELETE_OR_OVERWRITE_DATA(CapabilityRisk.CRITICAL, "Удаление и перезапись", "Удалять или необратимо перезаписывать данные."),
     CHANGE_ACCESS_OR_SECURITY(CapabilityRisk.CRITICAL, "Изменение доступа и безопасности", "Менять права доступа, учётные данные или настройки безопасности."),
-    CONTROL_DEVICE_SETTINGS(CapabilityRisk.CRITICAL, "Управление устройством", "Изменять системные настройки устройства.")
+    CONTROL_DEVICE_SETTINGS(CapabilityRisk.CRITICAL, "Управление устройством", "Изменять системные настройки устройства."),
+    FULL_TERMUX_ACCESS(CapabilityRisk.CRITICAL, "Полный доступ к Termux", "Выполнять произвольные команды от имени пользователя Termux; доступ может изменять файлы, устанавливать ПО и управлять процессами.")
 }
 
 enum class CapabilityRisk { LOW, MEDIUM, HIGH, CRITICAL }
