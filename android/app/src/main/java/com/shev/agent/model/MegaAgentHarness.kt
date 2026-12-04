@@ -239,8 +239,9 @@ internal class MegaAgentHarness(
                         toolCalls + 1,
                         limits.maxToolSteps
                     ))
+                    val toolTimeout = toolTimeoutMillis(decision.id, limits.maxToolExecutionMillis)
                     val result = try {
-                        withTimeout(toolTimeoutMillis(decision.id, limits.maxToolExecutionMillis)) {
+                        withTimeout(toolTimeout) {
                             executeTool(
                                 AgentToolRequest(
                                     toolId = decision.id,
@@ -252,7 +253,7 @@ internal class MegaAgentHarness(
                     } catch (_: TimeoutCancellationException) {
                         AgentToolExecutionResult(
                             AgentToolExecutionStatus.HANDLER_FAILED,
-                            AgentToolResult(false, "Инструмент превысил лимит времени ${limits.maxToolExecutionMillis} мс.", "TOOL_TIMEOUT")
+                            AgentToolResult(false, "Инструмент превысил лимит времени ${toolTimeout} мс.", "TOOL_TIMEOUT")
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
