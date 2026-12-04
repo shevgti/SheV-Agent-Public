@@ -17,6 +17,7 @@ object TermuxBuildCommandPolicy {
 
     sealed interface Command {
         data object Doctor : Command
+        data object Bootstrap : Command
         data class Build(val projectId: String) : Command
         data class Cancel(val buildId: String) : Command
         data class Shell(val command: String, val workingDirectory: String = "~/") : Command
@@ -24,6 +25,7 @@ object TermuxBuildCommandPolicy {
 
     fun arguments(command: Command): Array<String>? = when (command) {
         Command.Doctor -> arrayOf("doctor")
+        Command.Bootstrap -> arrayOf("bootstrap")
         is Command.Build -> if (isValidProjectId(command.projectId)) {
             arrayOf("build", command.projectId)
         } else null
