@@ -64,6 +64,31 @@ object TermuxBuildBridge {
             .apply()
     }
 
+
+    suspend fun installRunner(context: Context): TermuxBuildResult {
+        val script = try {
+            context.assets.open("megaagent-build").bufferedReader().use { it.readText() }
+        } catch (failure: Exception) {
+            return TermuxBuildResult(-1, "", "", "В APK отсутствует скрипт локального сборщика: ${failure.message.orEmpty()}")
+        }
+        val compressed = java.io.ByteArrayOutputStream().use { output ->
+            java.util.zip.GZIPOutputStream(output).use { gzip ->
+                gzip.write(script.toByteArray(Charsets.UTF_8))
+            }
+            output.toByteArray()
+        }
+        val encoded = android.util.Base64.encodeToString(compressed, android.util.Base64.NO_WRAP)
+        val command = """set -e; mkdir -p "$HOME/.megaagent/bin"; runner="$HOME/.megaagent/bin/megaagent-build"; if [ -f "$runner" ]; then cp -p "$runner" "$runner.bak"; fi; printf '%s' '$encoded' | base64 -d | gzip -dc > "$runner.tmp"; chmod 700 "$runner.tmp"; mv "$runner.tmp" "$runner"; test -x "$runner"; echo RUNNER_INSTALLED"""
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
     fun auditLog(context: Context): List<String> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
         val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
@@ -87,6 +112,7 @@ object TermuxBuildBridge {
         }
         val rawCommand = when (command) {
             TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
             is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
             is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
             is TermuxBuildCommandPolicy.Command.Shell -> command.command
