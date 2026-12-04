@@ -658,6 +658,13 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         }.getOrNull() ?: return AgentToolResult(false, "Параметры браузера должны быть JSON-объектом.", "INVALID_BROWSER_ARGUMENTS")
 
         if (BrowserActionApprovalPolicy.requiresConfirmation(toolName)) {
+            if (!BrowserActionApprovalPolicy.canShowCompleteApprovalDetails(argumentsJson)) {
+                return AgentToolResult(
+                    false,
+                    "Действие браузера заблокировано: параметры слишком длинные, чтобы полностью показать их перед подтверждением.",
+                    "BROWSER_APPROVAL_DETAILS_TOO_LARGE"
+                )
+            }
             val approved = awaitBrowserActionApproval(toolName, argumentsJson)
             if (!approved) {
                 return AgentToolResult(
