@@ -606,6 +606,58 @@ fun LocalModelPanel(
         )
         }
 
+        state.latestBuiltApkPath?.let { apkPath ->
+            val apkUri = remember(apkPath, context) {
+                runCatching {
+                    androidx.core.content.FileProvider.getUriForFile(
+                        context,
+                        context.packageName + ".fileprovider",
+                        java.io.File(apkPath)
+                    )
+                }.getOrNull()
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("APK готов", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Пакет: " + state.latestBuiltApkPackage.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Text("SHA-256: " + state.latestBuiltApkSha256.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = apkUri != null,
+                            onClick = {
+                                apkUri?.let { uri ->
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/vnd.android.package-archive"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, "Поделиться APK"))
+                                }
+                            }
+                        ) { Text("Поделиться APK") }
+                        Button(
+                            enabled = apkUri != null,
+                            onClick = {
+                                apkUri?.let { uri ->
+                                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, "application/vnd.android.package-archive")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(installIntent)
+                                }
+                            }
+                        ) { Text("Установить") }
+                    }
+                }
+            }
+        }
+
         // Keep status and the message composer below the transcript viewport.
         if (state.busy) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
