@@ -84,6 +84,12 @@ data class CodexApproval(
     val detail: String
 )
 
+data class BrowserActionApproval(
+    val requestId: String,
+    val command: String,
+    val detail: String
+)
+
 data class LocalModelUiState(
     val verified: Boolean = false,
     val progress: Float? = null,
@@ -104,6 +110,7 @@ data class LocalModelUiState(
     val codexRateUsedPercent: Int? = null,
     val codexStatus: String = "Codex не подключён",
     val codexApproval: CodexApproval? = null,
+    val browserActionApproval: BrowserActionApproval? = null,
     val streamingMessage: String? = null,
     val backendName: String? = null,
     val deviceSummary: String = "Проверяю характеристики устройства…",
@@ -153,6 +160,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private var downloadJob: Job? = null
     private var responseJob: Job? = null
     private val pendingGallerySelections = ConcurrentHashMap<String, CompletableDeferred<AgentToolResult>>()
+    private val pendingBrowserApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val agentBrowserCommandNames = setOf(
         "browser_observe", "browser_navigate", "browser_click", "browser_type_text",
         "browser_select_option", "browser_scroll", "browser_press_keys", "browser_go_back",
@@ -613,6 +621,30 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun respondToBrowserActionApproval(requestId: String, accepted: Boolean) {
+        pendingBrowserApprovals[requestId]?.complete(accepted)
+    }
+
+    private suspend fun awaitBrowserActionApproval(toolName: String, argumentsJson: String): Boolean {
+        if (pendingBrowserApprovals.isNotEmpty()) return false
+        val requestId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<Boolean>()
+        pendingBrowserApprovals[requestId] = deferred
+        mutableState.update {
+            it.copy(browserActionApproval = BrowserActionApproval(requestId, toolName, argumentsJson.take(2_000)))
+        }
+        return try {
+            withTimeout(120_000L) { deferred.await() }
+        } catch (_: TimeoutCancellationException) {
+            false
+        } finally {
+            pendingBrowserApprovals.remove(requestId)
+            mutableState.update {
+                if (it.browserActionApproval?.requestId == requestId) it.copy(browserActionApproval = null) else it
+            }
+        }
+    }
+
     private suspend fun executeAgentBrowserCommand(input: String): AgentToolResult {
         val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
             ?: return AgentToolResult(false, "Некорректный запрос браузера.", "INVALID_BROWSER_REQUEST")
@@ -624,6 +656,17 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         val arguments = runCatching {
             kotlinx.serialization.json.Json.parseToJsonElement(argumentsJson) as? kotlinx.serialization.json.JsonObject
         }.getOrNull() ?: return AgentToolResult(false, "Параметры браузера должны быть JSON-объектом.", "INVALID_BROWSER_ARGUMENTS")
+
+        if (BrowserActionApprovalPolicy.requiresConfirmation(toolName)) {
+            val approved = awaitBrowserActionApproval(toolName, argumentsJson)
+            if (!approved) {
+                return AgentToolResult(
+                    false,
+                    "Действие браузера «$toolName» не выполнено: пользователь не подтвердил его отдельно.",
+                    "BROWSER_ACTION_NOT_APPROVED"
+                )
+            }
+        }
 
         mutableState.update { it.copy(browserVisible = true) }
         return try {
