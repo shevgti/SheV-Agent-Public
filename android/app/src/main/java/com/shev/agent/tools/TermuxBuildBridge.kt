@@ -188,7 +188,7 @@ object TermuxBuildBridge {
         command: TermuxBuildCommandPolicy.Command,
         timeoutMs: Long = 20 * 60 * 1000L
     ): TermuxBuildResult {
-        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+        if (!isFullAccessEnabled(context)) {
             return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
         }
         when (availability(context)) {
