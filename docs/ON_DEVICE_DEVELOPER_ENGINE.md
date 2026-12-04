@@ -15,7 +15,7 @@ MegaAgent must create a complete Android project, build it on the phone without 
 
 1. **Project workspace** — model-generated source is stored in a dedicated per-project workspace. Files are path-validated, bounded, and never written over unrelated user files.
 2. **Build request policy** — build operations accept only a validated project ID and fixed runner operations. A separate, user-controlled Full Termux Access switch exposes a general Bash tool for users who explicitly want broad automation. The model may provide shell text only while that switch is enabled; executable paths remain fixed, working directories and command size are bounded, and the tool always runs as the Termux app user.
-3. **Local toolchain host** — a dedicated Termux runner provides JDK 21, Gradle, Android SDK Build Tools, native ARM64 AAPT2, D8/R8, zipalign, and apksigner. Toolchain versions and downloaded artifacts must be pinned and checksum-verified.
+3. **Local toolchain host** — the bundled Termux runner bootstraps OpenJDK 21, Gradle, Android SDK API 37 / Build Tools 37.0.0, Termux Java wrappers for D8/R8 and apksigner, plus native ARM64 AAPT/AAPT2/AIDL/zipalign. Android command-line tools revision 9123335 and the native build-tools release archive are SHA-256 checked before installation. Existing SDK binaries and Gradle configuration are backed up before replacement.
 4. **Termux bridge** — MegaAgent communicates with Termux RUN_COMMAND using an explicit component and a one-shot result PendingIntent. Build operations use the fixed audited runner. When Full Termux Access is enabled, a separate suspending Bash tool can execute commands as the Termux user; it does not expose a caller-controlled executable path.
 5. **Project transfer** — transfer must avoid Android intent-size limits. Prefer a short-lived authenticated loopback transfer or a user-selected SAF workspace with explicit access. Never put source code or tokens in command-line arguments.
 6. **Build approval** — before executing Gradle, show the project name, file list, build configuration, network/dependency behavior, and requested permissions. Gradle build scripts execute code and must be treated as untrusted. No build starts on a model-generated plan alone.
@@ -31,12 +31,18 @@ The RUN_COMMAND result callback is delivered through a PendingIntent. Use a uniq
 
 The local builder must not receive ChatGPT credentials, GitHub tokens, signing secrets, or access to unrelated app data. Debug signing keys are generated and retained only in the build environment. Release signing requires a separate explicit user-controlled flow.
 
+## Bootstrap implementation
+
+The APK now bundles `android/app/src/main/assets/megaagent-build`. The runner supports `doctor`, `bootstrap`, `build <project-id>`, and `cancel <project-id>`. `agent.termux_setup` installs the runner, checks the environment, or performs bootstrap; bootstrap uses Termux packages plus the official Google command-line tools archive and the pinned ARM64 build-tools archive from `amirghm/android-sdk-tools-arm64` release `v0.1.0` (SHA-256 `9b4c329c425ee88d50c20631e4f8ff57e6d6512dc09fa6bd61076a003f1ef53b`). The archive's source and third-party notices are preserved locally. This ARM64 archive is a first release tested on one ARM64 phone/PRoot setup, not yet validated on the POCO F8 Ultra. The bootstrap has not yet been executed on the user's device.
+
+The runner expects projects at `~/megaagent-projects/<project-id>` and writes verified APKs to `~/megaagent-builds/<project-id>/app-debug.apk`. The Android-side project export/transfer into that directory and the APK return/attachment path are still pending.
+
 ## Implementation gates
 
 - [ ] Define and unit-test the fixed build request contract.
 - [ ] Implement Termux package/version/permission diagnostics.
 - [ ] Implement the narrow RUN_COMMAND bridge and one-shot result receiver.
-- [ ] Implement guided Termux bootstrap and pinned toolchain verification.
+- [x] Add a fixed Termux runner with pinned SDK/tool downloads, SHA-256 verification, native ARM64 build-tools installation, backups, diagnostics, and Gradle build/signature checks (device execution still pending).
 - [ ] Implement bounded project export/transfer and workspace cleanup.
 - [ ] Implement build approval UI and cancellation.
 - [ ] Implement APK verification, import, and chat attachment.
@@ -45,4 +51,4 @@ The local builder must not receive ChatGPT credentials, GitHub tokens, signing s
 
 ## Current status
 
-The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation, a closed build-command contract, a RUN_COMMAND transport scaffold, a Full Termux Access setting, an agent-facing cancellable Bash tool, and a bounded local command audit log. The fixed build runner, guided bootstrap/toolchain provisioning, project transfer, build approval UI, APK verification/import, and chat delivery are not implemented yet. The bridge cannot build until the fixed runner is installed and the user has explicitly enabled the required Termux integration. Full shell execution also requires the Android permission and Termux allow-external-apps property.
+The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation, a closed build-command contract, a RUN_COMMAND transport, a Full Termux Access setting, an agent-facing cancellable Bash tool, a bounded local command audit log, a bundled runner, and a pinned toolchain bootstrap script. The runner/bootstrap have not yet been executed on the user's phone. Android-side project transfer, build approval UI, APK import, and chat delivery are not implemented yet. Full execution requires the Android permission and the Termux allow-external-apps property.
