@@ -84,7 +84,7 @@ class MegaAgentHarnessTest {
         var executed = 0
         val model = BonsaiHarnessModel { prompt, _ ->
             if ("Наблюдения host-инструментов:" in prompt) "Инструмент не разрешён; ничего не выполнялось."
-            else if ("Фактические результаты:" in prompt) {
+            else if ("Наблюдения host-инструментов:" in prompt) {
                 """{"action":"final","answer":"Инструмент не разрешён."}"""
             } else {
                 """{"action":"tool","tool_id":"device.erase_everything","capability":"DELETE_OR_OVERWRITE_DATA","input":{}}"""
@@ -763,8 +763,8 @@ shell
         }
         assertTrue(prompt.contains("device.inspect_visible_screen"))
         assertTrue(prompt.contains("agent.plan_task"))
-        assertTrue(prompt.contains("→ device.perform_android_action"))
-        assertTrue(prompt.contains("повторный device.inspect_visible_screen"))
+        assertTrue(prompt.contains("одно конкретное действие через device.perform_android_action"))
+        assertTrue(prompt.contains("снова вызови device.inspect_visible_screen"))
         assertTrue(prompt.contains("не является ADB"))
     }
 
