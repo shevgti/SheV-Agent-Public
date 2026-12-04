@@ -23,9 +23,15 @@ class MegaAgentHarnessTest {
     @Test
     fun defaultModelCallBudgetIsBounded() {
         val limits = MegaAgentHarness.Limits()
-        assertEquals(Int.MAX_VALUE, limits.maxModelCalls)
-        assertEquals(Int.MAX_VALUE, limits.maxToolSteps)
+        assertEquals(96, limits.maxModelCalls)
+        assertEquals(64, limits.maxToolSteps)
         assertEquals(512, limits.maxTokensPerCall)
+        assertEquals(30 * 60 * 1_000L, limits.maxRunDurationMillis)
+        assertEquals(60_000L, limits.maxToolExecutionMillis)
+        assertEquals(4, limits.maxConsecutiveFailures)
+        assertEquals(32_768, limits.maxRequestChars)
+        assertEquals(24_000, limits.maxContextChars)
+        assertEquals(8_000, limits.maxToolOutputChars)
     }
 
     private val searchTool = AgentToolDescriptor(
@@ -34,7 +40,10 @@ class MegaAgentHarnessTest {
         description = "Ищет публичную веб-выдачу",
         capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
         inputSchema = ToolInputSchema(
-            listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 80))
+            listOf(
+                ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 80),
+                ToolInputField("scope", ToolInputType.STRING, required = false, maxLength = 20)
+            )
         )
     )
 
@@ -121,6 +130,133 @@ class MegaAgentHarnessTest {
         assertTrue(report.observations.any { "DUPLICATE_CALL_BLOCKED" in it })
     }
 
+    @Test
+    fun blocksSemanticallyIdenticalToolCallsWithDifferentJsonFormatting() {
+        var executed = 0
+        var calls = 0
+        val model = BonsaiHarnessModel { _, _ ->
+            calls++
+            when (calls) {
+                1 -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"same","scope":"web"}}"""
+                2 -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input": { "scope" : "web", "query" : "same" }}"""
+                else -> """{"action":"final","answer":"Повтор остановлен."}"""
+            }
+        }
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(model, listOf(searchTool), executeTool = {
+                executed++
+                AgentToolExecutionResult(AgentToolExecutionStatus.COMPLETED, AgentToolResult(true, "ok"))
+            }).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(1, executed)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.any { "DUPLICATE_CALL_BLOCKED" in it })
+    }
+    @Test
+    fun finalizerCannotSilentlyRequestAnUnexecutedTool() {
+        var modelCalls = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { _, _ ->
+                    modelCalls++
+                    when (modelCalls) {
+                        1 -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"first search"}}"""
+                        2 -> """{"action":"final","answer":"Первый поиск завершён."}"""
+                        else -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"second search"}}"""
+                    }
+                },
+                listOf(searchTool),
+                executeTool = {
+                    AgentToolExecutionResult(AgentToolExecutionStatus.COMPLETED, AgentToolResult(true, "first search completed"))
+                }
+            ).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(1, report.toolCalls)
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.blockedReason.orEmpty().contains("этапе финализации"))
+        assertTrue(report.answer.contains("этот вызов не выполнялся"))
+    }
+    @Test
+    fun browserCatalogUsesRussianIntentAliases() {
+        val browserTool = AgentToolDescriptor(
+            id = "browser.agent_command",
+            title = "Браузер ИИ-агента",
+            description = "Управляет встроенным браузером.",
+            capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(
+                    ToolInputField("tool", ToolInputType.STRING, required = true, maxLength = 64),
+                    ToolInputField("argumentsJson", ToolInputType.STRING, required = true, maxLength = 400)
+                )
+            )
+        )
+        var firstPrompt = ""
+        kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    firstPrompt = prompt
+                    """{"action":"final","answer":"Не запускал браузер."}"""
+                },
+                listOf(browserTool),
+                executeTool = { error("No browser call expected in this catalog test") }
+            ).run("Открой сайт example.com в браузере.")
+        }
+
+        assertTrue(firstPrompt.contains("browser.agent_command"))
+        assertTrue(firstPrompt.contains("argumentsJson"))
+    }
+    @Test
+    fun toolTimeoutIsReportedWithoutCancellingTheWholeAgentRun() {
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    if ("Фактические результаты:" in prompt) {
+                        """{"action":"final","answer":"Попытка завершена."}"""
+                    } else {
+                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"slow"}}"""
+                    }
+                },
+                listOf(searchTool),
+                executeTool = {
+                    kotlinx.coroutines.delay(100)
+                    AgentToolExecutionResult(AgentToolExecutionStatus.COMPLETED, AgentToolResult(true, "too late"))
+                },
+                limits = MegaAgentHarness.Limits(maxToolExecutionMillis = 10)
+            ).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.observations.single().contains("TOOL_TIMEOUT"))
+        assertFalse(report.answer.contains("too late"))
+    }
+    @Test
+    fun stopsAfterConfiguredConsecutiveFailuresWithoutProgress() {
+        var modelCalls = 0
+        var toolCalls = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { _, _ ->
+                    modelCalls++
+                    """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"attempt-$modelCalls"}}"""
+                },
+                listOf(searchTool),
+                executeTool = {
+                    toolCalls++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.HANDLER_FAILED,
+                        AgentToolResult(false, "temporary failure", "NETWORK_ERROR")
+                    )
+                }
+            ).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(4, modelCalls)
+        assertEquals(4, toolCalls)
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.blockedReason.orEmpty().contains("последовательных неуспешных действий"))
+    }
     @Test
     fun cannotClaimDeviceActionWhenNoToolIsAvailable() {
         val report = kotlinx.coroutines.runBlocking {
@@ -627,8 +763,8 @@ shell
         }
         assertTrue(prompt.contains("device.inspect_visible_screen"))
         assertTrue(prompt.contains("agent.plan_task"))
-        assertTrue(prompt.contains("→ device.perform_android_action"))
-        assertTrue(prompt.contains("повторный device.inspect_visible_screen"))
+        assertTrue(prompt.contains("одно конкретное действие через device.perform_android_action"))
+        assertTrue(prompt.contains("снова вызови device.inspect_visible_screen"))
         assertTrue(prompt.contains("не является ADB"))
     }
 

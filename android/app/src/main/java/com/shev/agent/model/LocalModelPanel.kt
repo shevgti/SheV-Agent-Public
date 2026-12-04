@@ -439,6 +439,30 @@ fun LocalModelPanel(
         )
     }
 
+    state.browserActionApproval?.let { approval ->
+        AlertDialog(
+            onDismissRequest = { viewModel.respondToBrowserActionApproval(approval.requestId, false) },
+            title = { Text("Разрешить действие в браузере?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Команда: ${approval.command}")
+                    Text(approval.detail, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Это действие может изменить данные на сайте или отправить введённую информацию. Разрешение действует только на этот один вызов.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.respondToBrowserActionApproval(approval.requestId, true) }) { Text("Разрешить один раз") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.respondToBrowserActionApproval(approval.requestId, false) }) { Text("Отклонить") }
+            }
+        )
+    }
+
 
     Column(
         modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp),
@@ -580,6 +604,58 @@ fun LocalModelPanel(
             onRemove = viewModel::removeLiveWidget,
             onResize = viewModel::resizeLiveWidget
         )
+        }
+
+        state.latestBuiltApkPath?.let { apkPath ->
+            val apkUri = remember(apkPath, context) {
+                runCatching {
+                    androidx.core.content.FileProvider.getUriForFile(
+                        context,
+                        context.packageName + ".fileprovider",
+                        java.io.File(apkPath)
+                    )
+                }.getOrNull()
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("APK готов", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Пакет: " + state.latestBuiltApkPackage.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Text("SHA-256: " + state.latestBuiltApkSha256.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = apkUri != null,
+                            onClick = {
+                                apkUri?.let { uri ->
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/vnd.android.package-archive"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, "Поделиться APK"))
+                                }
+                            }
+                        ) { Text("Поделиться APK") }
+                        Button(
+                            enabled = apkUri != null,
+                            onClick = {
+                                apkUri?.let { uri ->
+                                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, "application/vnd.android.package-archive")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(installIntent)
+                                }
+                            }
+                        ) { Text("Установить") }
+                    }
+                }
+            }
         }
 
         // Keep status and the message composer below the transcript viewport.

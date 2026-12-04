@@ -84,6 +84,12 @@ data class CodexApproval(
     val detail: String
 )
 
+data class BrowserActionApproval(
+    val requestId: String,
+    val command: String,
+    val detail: String
+)
+
 data class LocalModelUiState(
     val verified: Boolean = false,
     val progress: Float? = null,
@@ -104,6 +110,7 @@ data class LocalModelUiState(
     val codexRateUsedPercent: Int? = null,
     val codexStatus: String = "Codex не подключён",
     val codexApproval: CodexApproval? = null,
+    val browserActionApproval: BrowserActionApproval? = null,
     val streamingMessage: String? = null,
     val backendName: String? = null,
     val deviceSummary: String = "Проверяю характеристики устройства…",
@@ -117,7 +124,10 @@ data class LocalModelUiState(
     val bonsaiProgress: Float? = null,
     val bonsaiStage: String? = null,
     val browserVisible: Boolean = false,
-    val galleryPickerRequestId: String? = null
+    val galleryPickerRequestId: String? = null,
+    val latestBuiltApkPath: String? = null,
+    val latestBuiltApkPackage: String? = null,
+    val latestBuiltApkSha256: String? = null
 )
 
 /** Owns the native runtime for the Activity lifetime, not a recyclable Compose list item. */
@@ -153,6 +163,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private var downloadJob: Job? = null
     private var responseJob: Job? = null
     private val pendingGallerySelections = ConcurrentHashMap<String, CompletableDeferred<AgentToolResult>>()
+    private val pendingBrowserApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    // The UI can display only one approval dialog; atomically reject concurrent requests.
+    private val browserApprovalSlot = BrowserApprovalSlot()
     private val agentBrowserCommandNames = setOf(
         "browser_observe", "browser_navigate", "browser_click", "browser_type_text",
         "browser_select_option", "browser_scroll", "browser_press_keys", "browser_go_back",
@@ -160,6 +173,17 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     )
 
     init {
+        val artifactPreferences = application.getSharedPreferences("megaagent_artifacts", Application.MODE_PRIVATE)
+        val savedApkPath = artifactPreferences.getString("latest_apk_path", null)
+        if (!savedApkPath.isNullOrBlank() && java.io.File(savedApkPath).isFile) {
+            mutableState.update {
+                it.copy(
+                    latestBuiltApkPath = savedApkPath,
+                    latestBuiltApkPackage = artifactPreferences.getString("latest_apk_package", null),
+                    latestBuiltApkSha256 = artifactPreferences.getString("latest_apk_sha256", null)
+                )
+            }
+        }
         val gatewayPreferences = application.getSharedPreferences("shev_omniroute", Application.MODE_PRIVATE)
         val openAiPreferences = application.getSharedPreferences("shev_openai", Application.MODE_PRIVATE)
         val geminiPreferences = application.getSharedPreferences("shev_gemini", Application.MODE_PRIVATE)
@@ -613,6 +637,33 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun respondToBrowserActionApproval(requestId: String, accepted: Boolean) {
+        pendingBrowserApprovals[requestId]?.complete(accepted)
+    }
+
+    private suspend fun awaitBrowserActionApproval(toolName: String, argumentsJson: String): Boolean {
+        // isNotEmpty()+put() is racy: two concurrent tool coroutines could both pass
+        // and overwrite the single dialog state. Only one request may own the UI slot.
+        if (!browserApprovalSlot.tryAcquire()) return false
+        val requestId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<Boolean>()
+        pendingBrowserApprovals[requestId] = deferred
+        mutableState.update {
+            it.copy(browserActionApproval = BrowserActionApproval(requestId, toolName, argumentsJson))
+        }
+        return try {
+            withTimeout(120_000L) { deferred.await() }
+        } catch (_: TimeoutCancellationException) {
+            false
+        } finally {
+            pendingBrowserApprovals.remove(requestId)
+            mutableState.update {
+                if (it.browserActionApproval?.requestId == requestId) it.copy(browserActionApproval = null) else it
+            }
+            browserApprovalSlot.release()
+        }
+    }
+
     private suspend fun executeAgentBrowserCommand(input: String): AgentToolResult {
         val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
             ?: return AgentToolResult(false, "Некорректный запрос браузера.", "INVALID_BROWSER_REQUEST")
@@ -624,6 +675,24 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         val arguments = runCatching {
             kotlinx.serialization.json.Json.parseToJsonElement(argumentsJson) as? kotlinx.serialization.json.JsonObject
         }.getOrNull() ?: return AgentToolResult(false, "Параметры браузера должны быть JSON-объектом.", "INVALID_BROWSER_ARGUMENTS")
+
+        if (BrowserActionApprovalPolicy.requiresConfirmation(toolName)) {
+            if (!BrowserActionApprovalPolicy.canShowCompleteApprovalDetails(argumentsJson)) {
+                return AgentToolResult(
+                    false,
+                    "Действие браузера заблокировано: параметры слишком длинные, чтобы полностью показать их перед подтверждением.",
+                    "BROWSER_APPROVAL_DETAILS_TOO_LARGE"
+                )
+            }
+            val approved = awaitBrowserActionApproval(toolName, argumentsJson)
+            if (!approved) {
+                return AgentToolResult(
+                    false,
+                    "Действие браузера «$toolName» не выполнено: пользователь не подтвердил его отдельно.",
+                    "BROWSER_ACTION_NOT_APPROVED"
+                )
+            }
+        }
 
         mutableState.update { it.copy(browserVisible = true) }
         return try {
@@ -839,28 +908,6 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         setBonsaiAsPrimary()
     }
 
-    private fun requiresBonsaiTools(message: String): Boolean {
-        val text = message.lowercase()
-        return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
-            "самодиагностика", "самовосстановление", "самоулучшение", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
-            "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
-            "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
-            "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
-            "в интернете", "в сети", "погода", "курс валют", "забронируй",
-            "отправь", "создай файл", "измени файл", "установи приложение"
-        ).any { it in text }
-    }
-
-    private fun requiresBonsaiTeam(message: String): Boolean {
-        val text = message.lowercase()
-        return listOf(
-            "разработ", "исслед", "сравн", "проверь", "исправ", "создай", "спроект",
-            "архитект", "составь план", "проанализ", "найди и", "сделай приложение",
-            "проект", "несколько этап"
-        ).any { it in text } || message.length >= 320
-    }
-
     private fun isDevicePermissionQuery(message: String): Boolean {
         val text = message.lowercase()
         return listOf("права доступа", "права телефона", "разрешения телефона", "доступ к телефону", "проверь разрешения")
@@ -918,8 +965,10 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             mutableState.update { it.copy(error = "Bonsai не загружена в память. Нажми «Запустить Bonsai» в карточке основного интеллекта.") }
             return
         }
-        mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + "Вы: $message") }
+        // Snapshot prior turns before appending the current user message; the current request
+        // is supplied separately to the model and must not be duplicated in its context.
         val conversationContext = mutableState.value.messages.takeLast(12).joinToString("\n")
+        mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + "Вы: $message") }
         responseJob = viewModelScope.launch(Dispatchers.IO) {
             val userId = UUID.randomUUID().toString()
             try {
@@ -935,7 +984,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 // A plain conversational turn must stay on the shortest path: do not
                 // construct Android tools, validate their schemas, or query the skill DB.
                 // This keeps "привет" independent from optional device integrations.
-                val needsTools = requiresBonsaiTools(message) || requiresBonsaiTeam(message)
+                val needsTools = MegaAgentTaskRouter.shouldUseHarness(message)
                 if (!needsTools) {
                     // Ordinary chat must not pay the orchestration/tool-planning cost.
                     // The previous path asked the harness for an effectively unlimited
@@ -1000,7 +1049,12 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 val answer = harness.run(
                     request = message,
                     conversationContext = conversationContext,
-                    verifiedSkillContext = skills
+                    verifiedSkillContext = skills,
+                    onProgress = { progress ->
+                        mutableState.update {
+                            it.copy(streamingMessage = "MegaAgent: ${progress.message}")
+                        }
+                    }
                 ).answer
                 check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
                 dao.appendConversationMessage(
@@ -1020,7 +1074,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
                 mutableState.update { it.copy(error = failure.message ?: "Ошибка генерации Bonsai.") }
             } finally {
-                mutableState.update { it.copy(busy = false) }
+                mutableState.update { it.copy(busy = false, streamingMessage = null) }
             }
         }
     }
@@ -2181,7 +2235,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentToolDescriptor(
                     id = "agent.plan_task",
                     title = "Планирование задачи",
-                    description = "Фиксирует краткий упорядоченный план из 1–8 шагов перед выполнением многошаговой задачи",
+                    description = "Проверяет и возвращает краткий список шагов в наблюдение текущего запуска; не сохраняет отдельное поручение, не выдаёт разрешения и не выполняет инструменты",
                     capabilities = setOf(AgentCapability.ANALYZE_DATA),
                     inputSchema = ToolInputSchema(
                         listOf(
@@ -2217,13 +2271,53 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentToolDescriptor(
                     id = "agent.sandbox",
                     title = "Изолированная песочница файлов",
-                    description = "Выполняет только pwd/list/read_file/write_file внутри приватной папки приложения; запись создаёт новый файл и проверяет чтение обратно; произвольный shell-код запрещён",
+                    description = "Работает только внутри приватной папки приложения: pwd/list/read_file/write_file/replace_file. replace_file атомарно заменяет существующий текстовый файл и проверяет чтение обратно. Проекты для локальной сборки размещай в projects/<projectId>/.",
                     capabilities = setOf(AgentCapability.ANALYZE_DATA),
                     inputSchema = ToolInputSchema(
                         listOf(
-                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16, allowedValues = setOf("pwd", "list", "read_file", "write_file")),
+                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16, allowedValues = setOf("pwd", "list", "read_file", "write_file", "replace_file")),
                             ToolInputField("path", ToolInputType.STRING, required = false, maxLength = 240),
                             ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 7_600)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = "agent.termux_build",
+                    title = "Собрать APK локально в Termux",
+                    description = "Проверяет локальный Android toolchain, передаёт проверенный проект из приватной песочницы MegaAgent в Termux и запускает локальную Gradle-сборку с проверкой подписи и метаданных APK. Проект должен находиться в sandbox/projects/<projectId>.",
+                    capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("projectId", ToolInputType.STRING, required = true, maxLength = 48)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = "agent.termux_setup",
+                    title = "Настройка локального сборщика Termux",
+                    description = "Устанавливает фиксированный сборочный runner, проверяет среду или загружает локальный ARM64 Android SDK/JDK/Gradle toolchain. Bootstrap скачивает Android SDK и проверяемые native ARM64 build-tools; запускать только по запросу пользователя.",
+                    capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("action", ToolInputType.STRING, required = true, maxLength = 16, allowedValues = setOf("install_runner", "doctor", "bootstrap"))
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
+                    id = "agent.termux_shell",
+                    title = "Полный терминал Termux",
+                    description = "Выполняет произвольные команды Bash в пользовательской среде Termux, включая установку пакетов, запуск Python/Gradle, работу с файлами и процессами. Требует включённого полного доступа Termux в настройках MegaAgent и разрешения Android; команды выполняются с правами самого Termux, не Android root.",
+                    capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16_000),
+                            ToolInputField("workingDirectory", ToolInputType.STRING, required = false, maxLength = 1_024)
                         )
                     )
                 )
@@ -2708,6 +2802,152 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 }
             ),
             suspendingHandlers = mapOf(
+                "agent.termux_build" to SuspendingAgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val projectId = payload?.get("projectId")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val app = getApplication<Application>()
+                    if (!com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(app)) {
+                        AgentToolResult(false, "Полный доступ к Termux выключен в настройках MegaAgent.", "TERMUX_ACCESS_DISABLED")
+                    } else if (com.shev.agent.tools.TermuxBuildBridge.availability(app) != com.shev.agent.tools.TermuxBuildBridge.Availability.Ready) {
+                        AgentToolResult(false, "Termux недоступен или MegaAgent не получил разрешение Android RUN_COMMAND.", "TERMUX_NOT_READY")
+                    } else if (!com.shev.agent.tools.TermuxBuildCommandPolicy.isValidProjectId(projectId)) {
+                        AgentToolResult(false, "Недопустимый ID проекта.", "INVALID_PROJECT_ID")
+                    } else {
+                        try {
+                            val doctor = com.shev.agent.tools.TermuxBuildBridge.execute(
+                                app,
+                                com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Doctor,
+                                timeoutMs = 120_000L
+                            )
+                            if (!doctor.succeeded) {
+                                AgentToolResult(false, "Локальный сборщик не готов. Сначала выполни agent.termux_setup с action=bootstrap.\n" + (doctor.stderr.ifBlank { doctor.stdout.ifBlank { doctor.hostError.orEmpty() } }), "TERMUX_TOOLCHAIN_NOT_READY")
+                            } else {
+                                val transfer = com.shev.agent.tools.TermuxProjectTransfer(app).transfer(projectId)
+                                if (!transfer.succeeded) {
+                                    AgentToolResult(false, transfer.hostError ?: transfer.stderr.ifBlank { transfer.stdout }, "TERMUX_PROJECT_TRANSFER_FAILED")
+                                } else {
+                                    val build = com.shev.agent.tools.TermuxBuildBridge.execute(
+                                        app,
+                                        com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Build(projectId),
+                                        timeoutMs = 20 * 60 * 1000L
+                                    )
+                                    val output = buildString {
+                                        append("project_transfer=verified")
+                                        append("\nexitCode=").append(build.exitCode)
+                                        if (build.hostError != null) append("\nTermux error: ").append(build.hostError)
+                                        if (build.stdout.isNotBlank()) append("\nSTDOUT:\n").append(build.stdout)
+                                        if (build.stderr.isNotBlank()) append("\nSTDERR:\n").append(build.stderr)
+                                    }
+                                    if (!build.succeeded) {
+                                        AgentToolResult(false, output, "TERMUX_BUILD_FAILED")
+                                    } else {
+                                        val expectedSha = Regex("(?m)^([a-fA-F0-9]{64})\\s+").find(build.stdout)?.groupValues?.get(1)
+                                        if (expectedSha == null) {
+                                            AgentToolResult(false, output + "\nНе удалось извлечь SHA-256 APK из результата сборщика.", "APK_HASH_MISSING")
+                                        } else {
+                                            val imported = com.shev.agent.tools.TermuxApkTransfer(app).receive(projectId, expectedSha)
+                                            if (!imported.succeeded) {
+                                                AgentToolResult(false, output + "\nAPK собран, но не удалось вернуть его в MegaAgent: " + imported.error.orEmpty(), "APK_IMPORT_FAILED")
+                                            } else {
+                                                app.getSharedPreferences("megaagent_artifacts", Application.MODE_PRIVATE).edit()
+                                                    .putString("latest_apk_path", imported.file?.absolutePath)
+                                                    .putString("latest_apk_package", imported.packageName)
+                                                    .putString("latest_apk_sha256", imported.sha256)
+                                                    .apply()
+                                                mutableState.value = mutableState.value.copy(
+                                                    latestBuiltApkPath = imported.file?.absolutePath,
+                                                    latestBuiltApkPackage = imported.packageName,
+                                                    latestBuiltApkSha256 = imported.sha256
+                                                )
+                                                AgentToolResult(
+                                                    true,
+                                                    output + "\nAPK_READY=true\npackage=" + imported.packageName.orEmpty() +
+                                                        "\nsha256=" + imported.sha256.orEmpty(),
+                                                    null
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            AgentToolResult(false, failure.message ?: "Локальная сборка APK не выполнена.", "TERMUX_BUILD_FAILED")
+                        }
+                    }
+                },
+                "agent.termux_setup" to SuspendingAgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val action = payload?.get("action")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val app = getApplication<Application>()
+                    if (!com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(app)) {
+                        AgentToolResult(false, "Полный доступ к Termux выключен в настройках MegaAgent.", "TERMUX_ACCESS_DISABLED")
+                    } else if (com.shev.agent.tools.TermuxBuildBridge.availability(app) != com.shev.agent.tools.TermuxBuildBridge.Availability.Ready) {
+                        AgentToolResult(false, "Termux недоступен или MegaAgent не получил разрешение Android RUN_COMMAND. Требуются разрешение Android и allow-external-apps=true в Termux.", "TERMUX_NOT_READY")
+                    } else {
+                        try {
+                            val runnerInstall = com.shev.agent.tools.TermuxBuildBridge.installRunner(app)
+                            if (!runnerInstall.succeeded) {
+                                AgentToolResult(false, runnerInstall.hostError ?: runnerInstall.stderr.ifBlank { runnerInstall.stdout }, "TERMUX_RUNNER_INSTALL_FAILED")
+                            } else if (action == "install_runner") {
+                                AgentToolResult(true, "Локальный сборочный runner установлен в Termux. Следующий шаг — bootstrap toolchain.")
+                            } else {
+                                val command = if (action == "bootstrap") {
+                                    com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Bootstrap
+                                } else {
+                                    com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Doctor
+                                }
+                                val result = com.shev.agent.tools.TermuxBuildBridge.execute(
+                                    app,
+                                    command,
+                                    timeoutMs = if (action == "bootstrap") 25 * 60 * 1000L else 2 * 60 * 1000L
+                                )
+                                val output = buildString {
+                                    append("exitCode=").append(result.exitCode)
+                                    if (result.hostError != null) append("\nTermux error: ").append(result.hostError)
+                                    if (result.stdout.isNotBlank()) append("\nSTDOUT:\n").append(result.stdout)
+                                    if (result.stderr.isNotBlank()) append("\nSTDERR:\n").append(result.stderr)
+                                }
+                                AgentToolResult(result.succeeded, output, if (result.succeeded) null else "TERMUX_SETUP_FAILED")
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            AgentToolResult(false, failure.message ?: "Не удалось настроить локальный сборщик Termux.", "TERMUX_SETUP_FAILED")
+                        }
+                    }
+                },
+                "agent.termux_shell" to SuspendingAgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val command = payload?.get("command")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val workingDirectory = payload?.get("workingDirectory")?.takeIf { it.isJsonPrimitive }?.asString ?: "~/"
+                    val app = getApplication<Application>()
+                    if (!com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(app)) {
+                        AgentToolResult(false, "Полный доступ к Termux выключен в настройках MegaAgent.", "TERMUX_ACCESS_DISABLED")
+                    } else if (com.shev.agent.tools.TermuxBuildBridge.availability(app) != com.shev.agent.tools.TermuxBuildBridge.Availability.Ready) {
+                        AgentToolResult(false, "Termux недоступен или MegaAgent не получил разрешение Android RUN_COMMAND. Открой настройки приложений Android и выдай MegaAgent дополнительное разрешение «Запуск команд в Termux». В Termux также требуется allow-external-apps=true.", "TERMUX_NOT_READY")
+                    } else {
+                        try {
+                            val result = com.shev.agent.tools.TermuxBuildBridge.execute(
+                                app,
+                                com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Shell(command, workingDirectory),
+                                timeoutMs = 20 * 60 * 1000L
+                            )
+                            val output = buildString {
+                                append("exitCode=").append(result.exitCode)
+                                if (result.hostError != null) append("\nTermux error: ").append(result.hostError)
+                                if (result.stdout.isNotBlank()) append("\nSTDOUT:\n").append(result.stdout)
+                                if (result.stderr.isNotBlank()) append("\nSTDERR:\n").append(result.stderr)
+                            }
+                            AgentToolResult(result.succeeded, output, if (result.succeeded) null else "TERMUX_COMMAND_FAILED")
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            AgentToolResult(false, failure.message ?: "Не удалось выполнить команду Termux.", "TERMUX_COMMAND_FAILED")
+                        }
+                    }
+                },
                 "agent.memory_search" to SuspendingAgentTool { input ->
                     val query = runCatching { JsonParser.parseString(input).asJsonObject.get("query")?.asString.orEmpty() }
                         .getOrDefault("")
@@ -2806,9 +3046,13 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentCapability.ANALYZE_DATA,
                 AgentCapability.READ_LOCAL_DATA,
                 AgentCapability.CREATE_DRAFT,
-                AgentCapability.READ_REMOTE_DATA
+                AgentCapability.READ_REMOTE_DATA,
+                AgentCapability.FULL_TERMUX_ACCESS
             ),
-            explicitlyApprovedCapabilities = setOf(AgentCapability.READ_REMOTE_DATA)
+            explicitlyApprovedCapabilities = setOf(
+                AgentCapability.READ_REMOTE_DATA,
+                AgentCapability.FULL_TERMUX_ACCESS
+            )
         )
         val tools = SheVAgentAdkTools(
             executor,

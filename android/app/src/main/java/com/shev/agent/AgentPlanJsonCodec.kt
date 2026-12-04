@@ -57,10 +57,10 @@ object AgentPlanJsonCodec {
         return digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
     }
 
-    const val MAX_PLAN_JSON_CHARS = 16_384
+    const val MAX_PLAN_JSON_CHARS = 65_536
     const val MAX_SUMMARY_CHARS = 500
     const val MAX_STEP_TITLE_CHARS = 160
     const val MAX_TOOL_ID_CHARS = 128
     const val MAX_STEP_INPUT_CHARS = 8_192
-    const val MAX_STEPS = 8
+    const val MAX_STEPS = 32
 }

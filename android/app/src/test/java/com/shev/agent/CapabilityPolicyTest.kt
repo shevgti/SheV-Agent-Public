@@ -39,7 +39,8 @@ class CapabilityPolicyTest {
             AgentCapability.SPEND_MONEY,
             AgentCapability.DELETE_OR_OVERWRITE_DATA,
             AgentCapability.CHANGE_ACCESS_OR_SECURITY,
-            AgentCapability.CONTROL_DEVICE_SETTINGS
+            AgentCapability.CONTROL_DEVICE_SETTINGS,
+            AgentCapability.FULL_TERMUX_ACCESS
         )
         critical.forEach { capability ->
             assertEquals(
@@ -54,7 +55,7 @@ class CapabilityPolicyTest {
         AgentCapability.values().forEach { capability ->
             assertEquals(capability.name, true, capability.title.isNotBlank())
             assertEquals(capability.name, true, capability.description.isNotBlank())
-            assertEquals(capability.name, true, capability.title.none { it in 'A'..'Z' })
+            assertEquals(capability.name, true, capability.title.replace("Termux", "").none { it in 'A'..'Z' })
         }
     }
 

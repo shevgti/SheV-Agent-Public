@@ -9,6 +9,8 @@ import com.shev.agent.tools.AgentToolRequest
 import com.shev.agent.tools.AgentToolResult
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 
 /**
  * MegaAgent's own execution harness for Bonsai 4B.
@@ -24,13 +26,17 @@ internal class MegaAgentHarness(
     private val limits: Limits = Limits()
 ) {
     data class Limits(
-        val maxModelCalls: Int = Int.MAX_VALUE,
-        val maxToolSteps: Int = Int.MAX_VALUE,
+        // Generous task limits preserve long workflows without permitting an endless loop.
+        val maxModelCalls: Int = 96,
+        val maxToolSteps: Int = 64,
         // Native runtime caps generation to remaining context; avoid truncating tool-call JSON.
         val maxTokensPerCall: Int = 512,
-        val maxRequestChars: Int = Int.MAX_VALUE,
-        val maxContextChars: Int = Int.MAX_VALUE,
-        val maxToolOutputChars: Int = Int.MAX_VALUE
+        val maxRequestChars: Int = 32_768,
+        val maxContextChars: Int = 24_000,
+        val maxToolOutputChars: Int = 8_000,
+        val maxRunDurationMillis: Long = 30 * 60 * 1_000L,
+        val maxToolExecutionMillis: Long = 60_000L,
+        val maxConsecutiveFailures: Int = 4
     ) {
         init {
             require(maxModelCalls > 0)
@@ -39,6 +45,9 @@ internal class MegaAgentHarness(
             require(maxRequestChars > 0)
             require(maxContextChars >= 0)
             require(maxToolOutputChars > 0)
+            require(maxRunDurationMillis > 0)
+            require(maxToolExecutionMillis > 0)
+            require(maxConsecutiveFailures > 0)
         }
     }
 
@@ -90,8 +99,12 @@ internal class MegaAgentHarness(
         onProgress: suspend (Progress) -> Unit = {}
     ): Report {
         require(request.isNotBlank()) { "Пустая задача MegaAgent." }
-        val boundedRequest = request.take(limits.maxRequestChars)
+        require(request.length <= limits.maxRequestChars) {
+            "Задача слишком большая для одного запуска MegaAgent (${request.length}/${limits.maxRequestChars} символов). Раздели её на части."
+        }
+        val boundedRequest = request
         val context = conversationContext.takeLast(limits.maxContextChars)
+        val startedAtNanos = System.nanoTime()
         val skills = verifiedSkillContext
         val catalog = buildCatalog(boundedRequest)
         val observations = mutableListOf<Observation>()
@@ -104,6 +117,24 @@ internal class MegaAgentHarness(
 
         onProgress(Progress(Phase.ROUTING, "MegaAgent анализирует задачу и выбирает способ выполнения."))
         while (true) {
+            val elapsedMillis = (System.nanoTime() - startedAtNanos) / 1_000_000L
+            val consecutiveFailures = observations.asReversed().takeWhile { !it.success }.size
+            val stopReason = when {
+                modelCalls >= limits.maxModelCalls -> "Достигнут безопасный бюджет вызовов модели (${limits.maxModelCalls})."
+                elapsedMillis >= limits.maxRunDurationMillis -> "Истекло безопасное время выполнения задачи (${limits.maxRunDurationMillis / 60_000L} мин.)."
+                consecutiveFailures >= limits.maxConsecutiveFailures -> "Остановка после ${limits.maxConsecutiveFailures} последовательных неуспешных действий без подтверждённого прогресса."
+                else -> null
+            }
+            if (stopReason != null) {
+                return finalizeFromEvidence(
+                    request = boundedRequest,
+                    observations = observations,
+                    modelCalls = modelCalls,
+                    toolCalls = toolCalls,
+                    blockedReason = stopReason,
+                    onProgress = onProgress
+                )
+            }
             onProgress(Progress(
                 if (observations.isEmpty()) Phase.PLANNING else Phase.VERIFYING,
                 if (observations.isEmpty()) "Формирую план действий." else "Проверяю результаты и определяю следующий шаг.",
@@ -208,13 +239,21 @@ internal class MegaAgentHarness(
                         toolCalls + 1,
                         limits.maxToolSteps
                     ))
+                    val toolTimeout = toolTimeoutMillis(decision.id, limits.maxToolExecutionMillis)
                     val result = try {
-                        executeTool(
-                            AgentToolRequest(
-                                toolId = decision.id,
-                                capability = decision.capability,
-                                input = decision.input
+                        withTimeout(toolTimeout) {
+                            executeTool(
+                                AgentToolRequest(
+                                    toolId = decision.id,
+                                    capability = decision.capability,
+                                    input = decision.input
+                                )
                             )
+                        }
+                    } catch (_: TimeoutCancellationException) {
+                        AgentToolExecutionResult(
+                            AgentToolExecutionStatus.HANDLER_FAILED,
+                            AgentToolResult(false, "Инструмент превысил лимит времени ${toolTimeout} мс.", "TOOL_TIMEOUT")
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -286,18 +325,23 @@ internal class MegaAgentHarness(
             if (blockedReason != null) append("\nОграничение цикла: ").append(blockedReason)
         }
         var callsUsed = modelCalls
-        val hardBlocked = blockedReason != null
-        val answer = if (!hardBlocked && callsUsed < limits.maxModelCalls) {
+        var effectiveBlockedReason = blockedReason
+        val canFinalizeWithModel = effectiveBlockedReason == null && callsUsed < limits.maxModelCalls
+        val answer = if (canFinalizeWithModel) {
             val raw = model.generate(boundPrompt(prompt), effectivePerCallTokenBudget).trim()
             callsUsed++
             when (val parsed = parseDecision(raw)) {
                 is Decision.Final -> parsed.answer
-                is Decision.Tool -> ""
+                is Decision.Tool -> {
+                    effectiveBlockedReason = "Модель запросила дополнительный инструмент на этапе финализации; этот вызов не выполнялся."
+                    ""
+                }
                 null -> raw.takeIf {
                     !it.trimStart().startsWith("{") && !it.trimStart().startsWith("```")
                 }.orEmpty()
             }
         } else ""
+        val hardBlocked = effectiveBlockedReason != null
         val safeFallback = buildString {
             append("Не могу подтвердить полное выполнение задачи.")
             val failed = observations.filterNot { it.success }
@@ -305,7 +349,7 @@ internal class MegaAgentHarness(
                 append(" Неуспешные или неподтверждённые действия: ")
                 append(failed.joinToString { "${it.toolId} (${it.status})" }).append('.')
             }
-            if (blockedReason != null) append(' ').append(blockedReason)
+            if (effectiveBlockedReason != null) append(' ').append(effectiveBlockedReason)
         }
         val unresolved = observations.filterNot { it.success }
         // Never show a model-written success summary alongside failed/blocked tool evidence.
@@ -327,7 +371,7 @@ internal class MegaAgentHarness(
             modelCalls = callsUsed,
             toolCalls = toolCalls,
             observations = observations.map { it.render() },
-            blockedReason = blockedReason
+            blockedReason = effectiveBlockedReason
         )
     }
 
@@ -370,7 +414,9 @@ internal class MegaAgentHarness(
                     .toSet()
                 tools.filter { descriptor ->
                     val searchable = "${descriptor.id} ${descriptor.title} ${descriptor.description}".lowercase()
-                    meaningfulTerms.any { term -> term in searchable }
+                    val aliases = TOOL_CATALOG_ALIASES[descriptor.id].orEmpty()
+                    meaningfulTerms.any { term -> term in searchable } ||
+                        aliases.any { alias -> alias in text }
                 }
             }
         }
@@ -400,7 +446,7 @@ internal class MegaAgentHarness(
         append("или {\"action\":\"final\",\"answer\":\"итог\"}. Никаких других ключей и текста. ")
         append("Выбирай только инструмент из каталога; capability должна быть объявлена у него. ")
         append("Высокорисковые действия могут быть остановлены политикой и потребовать подтверждения пользователя. ")
-        append("Для управления Android используй цикл: device.inspect_visible_screen (снимок доступной иерархии экрана) → agent.plan_task (короткий план) → device.perform_android_action (tap/swipe/type/back) → повторный device.inspect_visible_screen для проверки. Координаты задавай в пикселях экрана; не повторяй действие до проверки результата. ")
+        append("Для управления Android сначала вызови device.inspect_visible_screen, затем выполни одно конкретное действие через device.perform_android_action и снова вызови device.inspect_visible_screen, чтобы проверить результат. Для сложной последовательности можешь использовать agent.plan_task как справочный план; он не разрешает и не выполняет действия. Координаты задавай в пикселях экрана; не повторяй действие до проверки результата. ")
         append("Для реальных файлов используй device.read_workspace_file / device.create_workspace_text_file только внутри выбранной пользователем SAF-папки. agent.sandbox — отдельная приватная scratch-папка, не посредник для реальных файлов и не замена файловой системы пользователя. ")
         append("Ограниченный Accessibility bridge не является ADB. Android-приложение не имеет прямого ADB-доступа к самому телефону или удалённому компьютеру. Управление Windows shell и процессами требует отдельного сопряжённого desktop companion; если он не подключён, сообщи о недоступности и не имитируй выполнение. ")
         append("Если нужного инструмента нет в основном каталоге, сначала вызови agent.cli_hub с command=find_tools и query, затем command=load_tool с точным toolId. Используй найденную схему и только затем вызывай инструмент. Не выдумывай shell-команды: CLI Hub поддерживает только перечисленные команды. ")
@@ -586,22 +632,71 @@ internal class MegaAgentHarness(
         if (isJsonPrimitive && asJsonPrimitive.isString) asString else toString()
 
     private fun fingerprint(decision: Decision.Tool): String {
-        val source = "${decision.id}| ${decision.capability.name}| ${decision.input}"
+        val canonicalInput = runCatching {
+            canonicalJson(JsonParser.parseString(decision.input))
+        }.getOrDefault(decision.input.trim())
+        val source = "${decision.id}|${decision.capability.name}|$canonicalInput"
         return MessageDigest.getInstance("SHA-256")
             .digest(source.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }
 
+    /** Stable JSON serialization makes whitespace and object-key order irrelevant to repeat detection. */
+    private fun canonicalJson(element: com.google.gson.JsonElement): String = when {
+        element.isJsonObject -> {
+            val sorted = com.google.gson.JsonObject()
+            element.asJsonObject.entrySet().sortedBy { it.key }.forEach { (key, value) ->
+                sorted.add(key, com.google.gson.JsonParser.parseString(canonicalJson(value)))
+            }
+            sorted.toString()
+        }
+        element.isJsonArray -> element.asJsonArray.joinToString(prefix = "[", postfix = "]") {
+            canonicalJson(it)
+        }
+        else -> element.toString()
+    }
+
+    /**
+     * Small-model-friendly Russian synonyms supplement descriptor text matching.
+     * These aliases only decide what is shown in the prompt; they never grant access.
+     */
+    private companion object {
+        val TOOL_CATALOG_ALIASES = mapOf(
+            "agent.web_search" to setOf("найди", "поищи", "в интернете", "в сети", "источник", "поиск"),
+            "browser.agent_command" to setOf("браузер", "открой сайт", "перейди на сайт", "нажми на сайте", "веб-страниц"),
+            "device.inspect_visible_screen" to setOf("что на экране", "посмотри экран", "прочитай экран", "текущий экран", "скриншот", "сделай скрин"),
+            "device.perform_android_action" to setOf("нажми", "тапни", "свайп", "введи на телефоне", "на телефоне", "открой приложение"),
+            "device.list_workspace_files" to setOf("список файлов", "покажи папку", "посмотри папку", "файлы в папке"),
+            "device.read_workspace_file" to setOf("прочитай файл", "открой файл", "содержимое файла"),
+            "device.create_workspace_text_file" to setOf("создай файл", "запиши в файл", "сохрани файл"),
+            "agent.current_weather" to setOf("погода", "температура", "прогноз погоды"),
+            "agent.current_local_time" to setOf("который час", "текущее время", "сегодняшняя дата"),
+            "agent.memory_search" to setOf("вспомни", "найди в памяти", "что я говорил", "из прошлой беседы"),
+            "agent.plan_task" to setOf("составь план", "разбей на шаги", "план выполнения")
+        )
+    }
+
+    private val termuxShellTimeoutMillis = 20 * 60 * 1_000L
+    private val termuxSetupTimeoutMillis = 27 * 60 * 1_000L
+    private val termuxBuildTimeoutMillis = 28 * 60 * 1_000L
+
+    private fun toolTimeoutMillis(toolId: String, defaultMillis: Long): Long = when (toolId) {
+        "agent.termux_shell" -> termuxShellTimeoutMillis
+        "agent.termux_setup" -> termuxSetupTimeoutMillis
+        "agent.termux_build" -> termuxBuildTimeoutMillis
+        else -> defaultMillis
+    }
+
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell", "bash", "termux", "термукс", "терминал", "gradle", "apk", "собери apk",
             "информация о модели", "параметры модели", "самодиагностика", "самовосстановление", "самоулучшение", "вызови инструмент",
             "диагност", "почему", "медленно", "долго отвечает", "зависает", "тормозит", "не отвечает", "производительност",
             "найди", "поищи", "проверь", "открой", "перейди", "зайди", "скачай", "загрузи",
             "галере", "фото", "браузер", "сайт", "страниц", "прочитай файл", "покажи пап",
             "список файлов", "в интернете", "в сети", "погода", "курс валют", "забронируй",
-            "отправь", "создай файл", "измени файл", "установи приложение", "посмотри на экране"
+            "отправь", "создай файл", "измени файл", "установи приложение", "посмотри на экране", "сборка apk", "скомпилируй приложение"
         ).any { it in text }
     }
 }

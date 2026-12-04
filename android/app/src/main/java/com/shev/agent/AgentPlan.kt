@@ -45,7 +45,7 @@ data class AgentPlanValidation(
  */
 class AgentPlanValidator(
     private val registry: AgentToolRegistry,
-    private val maxSteps: Int = 8
+    private val maxSteps: Int = 32
 ) {
     init {
         require(maxSteps in 1..32) { "Лимит шагов должен быть от 1 до 32" }
