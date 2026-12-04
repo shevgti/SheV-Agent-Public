@@ -45,4 +45,4 @@ The local builder must not receive ChatGPT credentials, GitHub tokens, signing s
 
 ## Current status
 
-The existing Developer Engine code only provides the GitHub Actions snapshot policy/workflow foundation. None of the local Termux bridge, toolchain provisioning, project transfer, build approval UI, APK import, or chat delivery is implemented yet.
+The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation plus an initial closed Termux command contract and RUN_COMMAND transport scaffold. The Termux runner, guided bootstrap/toolchain provisioning, project transfer, build approval UI, APK verification/import, and chat delivery are not implemented yet. The bridge cannot build until the fixed runner is installed and the user has explicitly enabled the required Termux integration.
