@@ -563,6 +563,10 @@ private fun SettingsScreen(
     var showGitHub by rememberSaveable { mutableStateOf(false) }
     var showWorkshop by rememberSaveable { mutableStateOf(false) }
     var showSkills by rememberSaveable { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var termuxFullAccess by rememberSaveable {
+        mutableStateOf(com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(context))
+    }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -572,6 +576,40 @@ private fun SettingsScreen(
             "Дополнительные подключения, инструменты и библиотека навыков.",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Card {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Полный доступ MegaAgent к Termux", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Разрешает агенту выполнять произвольные Bash-команды в Termux: устанавливать пакеты, запускать Python и Gradle, читать и изменять файлы и управлять процессами. Это доступ с правами пользователя Termux, не root Android.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (termuxFullAccess) "Полный доступ включён" else "Полный доступ выключен")
+                    androidx.compose.material3.Switch(
+                        checked = termuxFullAccess,
+                        onCheckedChange = { enabled ->
+                            termuxFullAccess = enabled
+                            com.shev.agent.tools.TermuxBuildBridge.setFullAccessEnabled(context, enabled)
+                        }
+                    )
+                }
+                Text(
+                    "Для работы дополнительно нужны разрешение Android «Запуск команд в Termux» для MegaAgent и параметр allow-external-apps=true в настройках Termux. Не выдавай Termux root-доступ, если он не нужен отдельно.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = android.net.Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
+                    }) { Text("Разрешения MegaAgent") }
+                    TextButton(onClick = {
+                        context.packageManager.getLaunchIntentForPackage("com.termux")?.let(context::startActivity)
+                    }) { Text("Открыть Termux") }
+                }
+            }
+        }
         Card {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 TextButton(onClick = { showSkills = !showSkills }) {
