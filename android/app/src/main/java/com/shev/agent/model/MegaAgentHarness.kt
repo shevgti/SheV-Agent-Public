@@ -252,7 +252,7 @@ internal class MegaAgentHarness(
                     } catch (_: TimeoutCancellationException) {
                         AgentToolExecutionResult(
                             AgentToolExecutionStatus.HANDLER_FAILED,
-                            AgentToolResult(false, "Инструмент превысил лимит времени \${limits.maxToolExecutionMillis} мс.", "TOOL_TIMEOUT")
+                            AgentToolResult(false, "Инструмент превысил лимит времени ${limits.maxToolExecutionMillis} мс.", "TOOL_TIMEOUT")
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
