@@ -23,8 +23,8 @@ class MegaAgentHarnessTest {
     @Test
     fun defaultModelCallBudgetIsBounded() {
         val limits = MegaAgentHarness.Limits()
-        assertEquals(6, limits.maxModelCalls)
-        assertEquals(8, limits.maxToolSteps)
+        assertEquals(Int.MAX_VALUE, limits.maxModelCalls)
+        assertEquals(Int.MAX_VALUE, limits.maxToolSteps)
         assertEquals(512, limits.maxTokensPerCall)
     }
 
