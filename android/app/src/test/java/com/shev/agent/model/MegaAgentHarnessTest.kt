@@ -153,6 +153,32 @@ class MegaAgentHarnessTest {
         assertTrue(report.observations.any { "DUPLICATE_CALL_BLOCKED" in it })
     }
     @Test
+    fun stopsAfterConfiguredConsecutiveFailuresWithoutProgress() {
+        var modelCalls = 0
+        var toolCalls = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { _, _ ->
+                    modelCalls++
+                    """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"attempt-$modelCalls"}}"""
+                },
+                listOf(searchTool),
+                executeTool = {
+                    toolCalls++
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.HANDLER_FAILED,
+                        AgentToolResult(false, "temporary failure", "NETWORK_ERROR")
+                    )
+                }
+            ).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(4, modelCalls)
+        assertEquals(4, toolCalls)
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.blockedReason.orEmpty().contains("последовательных неуспешных действий"))
+    }
+    @Test
     fun cannotClaimDeviceActionWhenNoToolIsAvailable() {
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
