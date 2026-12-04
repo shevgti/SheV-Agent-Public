@@ -40,4 +40,30 @@ class BrowserActionApprovalPolicyTest {
         assertTrue(BrowserActionApprovalPolicy.requiresConfirmation("browser_execute_script"))
         assertTrue(BrowserActionApprovalPolicy.requiresConfirmation("unknown"))
     }
+    @Test
+    fun approvalSlotAllowsOnlyOnePendingDialogAndCanBeReusedAfterRelease() {
+        val slot = BrowserApprovalSlot()
+
+        assertTrue(slot.tryAcquire())
+        assertFalse("a second concurrent request must not replace the visible dialog", slot.tryAcquire())
+
+        slot.release()
+
+        assertTrue("the next request may acquire the slot after cleanup", slot.tryAcquire())
+        assertFalse(slot.tryAcquire())
+        slot.release()
+    }
+
+    @Test
+    fun releasingApprovalSlotMoreThanOnceDoesNotLeaveItLocked() {
+        val slot = BrowserApprovalSlot()
+
+        assertTrue(slot.tryAcquire())
+        slot.release()
+        slot.release()
+
+        assertTrue(slot.tryAcquire())
+        slot.release()
+    }
+
 }
