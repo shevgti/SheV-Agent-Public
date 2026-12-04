@@ -595,7 +595,7 @@ private fun SettingsScreen(
                     )
                 }
                 Text(
-                    "Для работы дополнительно нужны разрешение Android «Запуск команд в Termux» для MegaAgent и параметр allow-external-apps=true в настройках Termux. Не выдавай Termux root-доступ, если он не нужен отдельно.",
+                    "Первый запуск: добавить allow-external-apps=true в файл ~/.termux/termux.properties внутри Termux и перезапустить Termux. Разрешение Android «Запуск команд в Termux» выдать через кнопку ниже. Для долгих сборок желательно снять ограничения батареи у Termux. Не выдавай Termux root-доступ.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
