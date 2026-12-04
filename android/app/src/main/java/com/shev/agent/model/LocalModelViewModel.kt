@@ -2604,36 +2604,6 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         AgentToolResult(false, failure.message ?: "Операция песочницы не выполнена.", "SANDBOX_OPERATION_FAILED")
                     }
                 },
-                "agent.termux_shell" to AgentTool { input ->
-                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
-                    val command = payload?.get("command")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-                    val workingDirectory = payload?.get("workingDirectory")?.takeIf { it.isJsonPrimitive }?.asString ?: "~/"
-                    val app = getApplication<Application>()
-                    if (!com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(app)) {
-                        AgentToolResult(false, "Полный доступ к Termux выключен в настройках MegaAgent.", "TERMUX_ACCESS_DISABLED")
-                    } else if (com.shev.agent.tools.TermuxBuildBridge.availability(app) != com.shev.agent.tools.TermuxBuildBridge.Availability.Ready) {
-                        AgentToolResult(false, "Termux недоступен или MegaAgent не получил разрешение Android RUN_COMMAND. Открой настройки приложений Android и выдай MegaAgent дополнительное разрешение «Запуск команд в Termux». В Termux также требуется allow-external-apps=true.", "TERMUX_NOT_READY")
-                    } else {
-                        try {
-                            val result = kotlinx.coroutines.runBlocking {
-                                com.shev.agent.tools.TermuxBuildBridge.execute(
-                                    app,
-                                    com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Shell(command, workingDirectory),
-                                    timeoutMs = 20 * 60 * 1000L
-                                )
-                            }
-                            val output = buildString {
-                                append("exitCode=").append(result.exitCode)
-                                if (result.hostError != null) append("\nTermux error: ").append(result.hostError)
-                                if (result.stdout.isNotBlank()) append("\nSTDOUT:\n").append(result.stdout)
-                                if (result.stderr.isNotBlank()) append("\nSTDERR:\n").append(result.stderr)
-                            }
-                            AgentToolResult(result.succeeded, output, if (result.succeeded) null else "TERMUX_COMMAND_FAILED")
-                        } catch (failure: Exception) {
-                            AgentToolResult(false, failure.message ?: "Не удалось выполнить команду Termux.", "TERMUX_COMMAND_FAILED")
-                        }
-                    }
-                },
                 "agent.self_heal" to AgentTool { _ ->
                     val active = bonsaiBackend
                     if (active == null) {
@@ -2792,6 +2762,36 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 }
             ),
             suspendingHandlers = mapOf(
+                "agent.termux_shell" to SuspendingAgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val command = payload?.get("command")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val workingDirectory = payload?.get("workingDirectory")?.takeIf { it.isJsonPrimitive }?.asString ?: "~/"
+                    val app = getApplication<Application>()
+                    if (!com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(app)) {
+                        AgentToolResult(false, "Полный доступ к Termux выключен в настройках MegaAgent.", "TERMUX_ACCESS_DISABLED")
+                    } else if (com.shev.agent.tools.TermuxBuildBridge.availability(app) != com.shev.agent.tools.TermuxBuildBridge.Availability.Ready) {
+                        AgentToolResult(false, "Termux недоступен или MegaAgent не получил разрешение Android RUN_COMMAND. Открой настройки приложений Android и выдай MegaAgent дополнительное разрешение «Запуск команд в Termux». В Termux также требуется allow-external-apps=true.", "TERMUX_NOT_READY")
+                    } else {
+                        try {
+                            val result = com.shev.agent.tools.TermuxBuildBridge.execute(
+                                app,
+                                com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Shell(command, workingDirectory),
+                                timeoutMs = 20 * 60 * 1000L
+                            )
+                            val output = buildString {
+                                append("exitCode=").append(result.exitCode)
+                                if (result.hostError != null) append("\\nTermux error: ").append(result.hostError)
+                                if (result.stdout.isNotBlank()) append("\\nSTDOUT:\\n").append(result.stdout)
+                                if (result.stderr.isNotBlank()) append("\\nSTDERR:\\n").append(result.stderr)
+                            }
+                            AgentToolResult(result.succeeded, output, if (result.succeeded) null else "TERMUX_COMMAND_FAILED")
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            AgentToolResult(false, failure.message ?: "Не удалось выполнить команду Termux.", "TERMUX_COMMAND_FAILED")
+                        }
+                    }
+                },
                 "agent.memory_search" to SuspendingAgentTool { input ->
                     val query = runCatching { JsonParser.parseString(input).asJsonObject.get("query")?.asString.orEmpty() }
                         .getOrDefault("")
