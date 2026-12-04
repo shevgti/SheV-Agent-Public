@@ -896,8 +896,10 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             mutableState.update { it.copy(error = "Bonsai не загружена в память. Нажми «Запустить Bonsai» в карточке основного интеллекта.") }
             return
         }
-        mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + "Вы: $message") }
+        // Snapshot prior turns before appending the current user message; the current request
+        // is supplied separately to the model and must not be duplicated in its context.
         val conversationContext = mutableState.value.messages.takeLast(12).joinToString("\n")
+        mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + "Вы: $message") }
         responseJob = viewModelScope.launch(Dispatchers.IO) {
             val userId = UUID.randomUUID().toString()
             try {
