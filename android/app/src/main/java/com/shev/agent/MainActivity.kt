@@ -617,7 +617,7 @@ private fun SettingsScreen(
                         context.startActivity(intent)
                     }) { Text("Разрешения MegaAgent") }
                     TextButton(onClick = {
-                        context.packageManager.getLaunchIntentForPackage("com.termux")?.let(context::startActivity)
+                        context.packageManager.getLaunchIntentForPackage("com.termux")?.let { context.startActivity(it) }
                     }) { Text("Открыть Termux") }
                 }
             }
