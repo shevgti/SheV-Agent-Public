@@ -49,7 +49,7 @@ bootstrap() {
   log "Updating Termux package indexes."
   pkg update -y
   log "Installing JDK, Gradle and native build prerequisites."
-  pkg install -y openjdk-21 gradle aapt aapt2 curl unzip coreutils file util-linux
+  pkg install -y openjdk-21 gradle aapt aapt2 curl unzip coreutils file
   mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/licenses"
   local cmdline_zip="$TMPDIR/commandlinetools-linux-$SDK_REVISION.zip"
   if [[ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]]; then
@@ -142,9 +142,9 @@ build_project() {
   if [[ ! -f local.properties ]]; then printf 'sdk.dir=%s\n' "$SDK_ROOT" > local.properties; fi
   log "Building project $project_id"
   if [[ -f ./gradlew && -f ./gradle/wrapper/gradle-wrapper.jar ]]; then
-    setsid bash ./gradlew --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
+    bash ./gradlew --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
   else
-    setsid gradle --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
+    gradle --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
   fi
   local build_pid=$!
   printf '%s\n' "$build_pid" > "$pid_file"
@@ -178,7 +178,7 @@ cancel_build() {
   local pid
   pid="$(cat "$pid_file")"
   [[ "$pid" =~ ^[0-9]+$ ]] || fail "Invalid build PID record."
-  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || fail "Could not signal build process."
+  kill -TERM "$pid" 2>/dev/null || fail "Could not signal build process."
   rm -f "$pid_file"
   log "Cancellation signal sent for $project_id."
 }
