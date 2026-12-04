@@ -141,7 +141,7 @@ build_project() {
   cd "$project_dir"
   if [[ ! -f local.properties ]]; then printf 'sdk.dir=%s\n' "$SDK_ROOT" > local.properties; fi
   log "Building project $project_id"
-  if [[ -f ./gradlew ]]; then
+  if [[ -f ./gradlew && -f ./gradle/wrapper/gradle-wrapper.jar ]]; then
     setsid bash ./gradlew --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
   else
     setsid gradle --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
