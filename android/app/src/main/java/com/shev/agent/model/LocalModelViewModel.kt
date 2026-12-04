@@ -162,7 +162,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private val pendingGallerySelections = ConcurrentHashMap<String, CompletableDeferred<AgentToolResult>>()
     private val pendingBrowserApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     // The UI can display only one approval dialog; atomically reject concurrent requests.
-    private val browserApprovalInFlight = AtomicBoolean(false)
+    private val browserApprovalSlot = BrowserApprovalSlot()
     private val agentBrowserCommandNames = setOf(
         "browser_observe", "browser_navigate", "browser_click", "browser_type_text",
         "browser_select_option", "browser_scroll", "browser_press_keys", "browser_go_back",
@@ -630,7 +630,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun awaitBrowserActionApproval(toolName: String, argumentsJson: String): Boolean {
         // isNotEmpty()+put() is racy: two concurrent tool coroutines could both pass
         // and overwrite the single dialog state. Only one request may own the UI slot.
-        if (!browserApprovalInFlight.compareAndSet(false, true)) return false
+        if (!browserApprovalSlot.tryAcquire()) return false
         val requestId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<Boolean>()
         pendingBrowserApprovals[requestId] = deferred
@@ -646,7 +646,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             mutableState.update {
                 if (it.browserActionApproval?.requestId == requestId) it.copy(browserActionApproval = null) else it
             }
-            browserApprovalInFlight.set(false)
+            browserApprovalSlot.release()
         }
     }
 
