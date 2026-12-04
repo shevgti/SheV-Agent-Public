@@ -91,7 +91,11 @@ bootstrap() {
   [[ -d "$source_dir" ]] || fail "Native build-tools archive has an unexpected layout."
   local target_dir="$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION"
   local backup_dir="$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION.google-backup"
-  mkdir -p "$backup_dir"
+  mkdir -p "$backup_dir" "$STATE_DIR/licenses/android-sdk-tools-arm64"
+  find "$native_unpack" -type f \( -iname '*notice*' -o -iname '*license*' \) -print0 |
+    while IFS= read -r -d '' notice; do
+      cp "$notice" "$STATE_DIR/licenses/android-sdk-tools-arm64/$(basename "$notice")"
+    done
   for tool in aapt aapt2 aidl zipalign dexdump split-select; do
     [[ -f "$source_dir/$tool" ]] || fail "Native tool missing from archive: $tool"
     if [[ -f "$target_dir/$tool" && ! -f "$backup_dir/$tool" ]]; then
@@ -105,6 +109,9 @@ bootstrap() {
   rm -rf "$native_unpack" "$native_archive"
   mkdir -p "$HOME_DIR/.gradle"
   local gradle_props="$HOME_DIR/.gradle/gradle.properties"
+  if [[ -f "$gradle_props" ]]; then
+    cp -p "$gradle_props" "$gradle_props.megaagent-backup-$(date +%Y%m%d-%H%M%S)"
+  fi
   touch "$gradle_props"
   if grep -q '^android.aapt2FromMavenOverride=' "$gradle_props"; then
     sed -i "s|^android.aapt2FromMavenOverride=.*|android.aapt2FromMavenOverride=$target_dir/aapt2|" "$gradle_props"
