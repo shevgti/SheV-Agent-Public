@@ -153,6 +153,35 @@ class MegaAgentHarnessTest {
         assertTrue(report.observations.any { "DUPLICATE_CALL_BLOCKED" in it })
     }
     @Test
+    fun browserCatalogUsesRussianIntentAliases() {
+        val browserTool = AgentToolDescriptor(
+            id = "browser.agent_command",
+            title = "Браузер ИИ-агента",
+            description = "Управляет встроенным браузером.",
+            capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(
+                    ToolInputField("tool", ToolInputType.STRING, required = true, maxLength = 64),
+                    ToolInputField("argumentsJson", ToolInputType.STRING, required = true, maxLength = 400)
+                )
+            )
+        )
+        var firstPrompt = ""
+        kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    firstPrompt = prompt
+                    """{"action":"final","answer":"Не запускал браузер."}"""
+                },
+                listOf(browserTool),
+                executeTool = { error("No browser call expected in this catalog test") }
+            ).run("Открой сайт example.com в браузере.")
+        }
+
+        assertTrue(firstPrompt.contains("browser.agent_command"))
+        assertTrue(firstPrompt.contains("argumentsJson"))
+    }
+    @Test
     fun stopsAfterConfiguredConsecutiveFailuresWithoutProgress() {
         var modelCalls = 0
         var toolCalls = 0
