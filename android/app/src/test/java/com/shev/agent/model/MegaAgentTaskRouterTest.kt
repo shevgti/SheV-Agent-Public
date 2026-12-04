@@ -24,4 +24,10 @@ class MegaAgentTaskRouterTest {
         assertTrue(MegaAgentTaskRouter.shouldUseHarness("Исследуй и сравни несколько архитектур, составь план"))
         assertTrue(MegaAgentTaskRouter.shouldUseHarness("x".repeat(320)))
     }
+    @Test fun termuxAndApkBuildRequestsUseToolHarness() {
+        assertTrue(MegaAgentTaskRouter.shouldUseHarness("Открой Termux и проверь Java"))
+        assertTrue(MegaAgentTaskRouter.shouldUseHarness("Собери APK приложения"))
+        assertTrue(MegaAgentTaskRouter.shouldUseHarness("Запусти gradle assembleDebug"))
+    }
+
 }
