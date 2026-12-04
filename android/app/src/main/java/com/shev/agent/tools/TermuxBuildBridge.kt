@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -242,6 +245,19 @@ object TermuxBuildBridge {
             val result = withTimeout(timeoutMs) { deferred.await() }
             auditExitCode = result.exitCode
             return result
+        } catch (cancelled: CancellationException) {
+            if (command is TermuxBuildCommandPolicy.Command.Build) {
+                withContext(NonCancellable) {
+                    runCatching {
+                        execute(
+                            context,
+                            TermuxBuildCommandPolicy.Command.Cancel(command.projectId),
+                            timeoutMs = 5_000L
+                        )
+                    }
+                }
+            }
+            throw cancelled
         } catch (failure: SecurityException) {
             return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
         } finally {
