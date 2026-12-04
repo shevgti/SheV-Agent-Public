@@ -101,20 +101,17 @@ object TermuxBuildBridge {
             )
         }
 
-        val compressed = java.io.ByteArrayOutputStream().use { output ->
-            java.util.zip.GZIPOutputStream(output).use { gzip ->
-                gzip.write(script.toByteArray(Charsets.UTF_8))
-            }
-            output.toByteArray()
-        }
-        val encoded = android.util.Base64.encodeToString(compressed, android.util.Base64.NO_WRAP)
+        val encoded = android.util.Base64.encodeToString(
+            script.toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP
+        )
         val dollar = "\$"
         val command = listOf(
             "set -e",
             "mkdir -p \"" + dollar + "HOME/.megaagent/bin\"",
             "runner=\"" + dollar + "HOME/.megaagent/bin/megaagent-build\"",
             "if [ -f \"" + dollar + "runner\" ]; then cp -p \"" + dollar + "runner\" \"" + dollar + "runner.bak\"; fi",
-            "printf '%s' '$encoded' | base64 -d | gzip -dc > \"" + dollar + "runner.tmp\"",
+            "printf '%s' '$encoded' | base64 -d > \"" + dollar + "runner.tmp\"",
             "chmod 700 \"" + dollar + "runner.tmp\" && mv \"" + dollar + "runner.tmp\" \"" + dollar + "runner\" && test -x \"" + dollar + "runner\" && echo RUNNER_INSTALLED"
         ).joinToString(" && ")
 
