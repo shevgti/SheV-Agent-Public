@@ -397,7 +397,9 @@ internal class MegaAgentHarness(
                     .toSet()
                 tools.filter { descriptor ->
                     val searchable = "${descriptor.id} ${descriptor.title} ${descriptor.description}".lowercase()
-                    meaningfulTerms.any { term -> term in searchable }
+                    val aliases = TOOL_CATALOG_ALIASES[descriptor.id].orEmpty()
+                    meaningfulTerms.any { term -> term in searchable } ||
+                        aliases.any { alias -> alias in text }
                 }
             }
         }
@@ -635,6 +637,26 @@ internal class MegaAgentHarness(
             canonicalJson(it)
         }
         else -> element.toString()
+    }
+
+    /**
+     * Small-model-friendly Russian synonyms supplement descriptor text matching.
+     * These aliases only decide what is shown in the prompt; they never grant access.
+     */
+    private companion object {
+        val TOOL_CATALOG_ALIASES = mapOf(
+            "agent.web_search" to setOf("найди", "поищи", "в интернете", "в сети", "источник", "поиск"),
+            "browser.agent_command" to setOf("браузер", "открой сайт", "перейди на сайт", "нажми на сайте", "веб-страниц"),
+            "device.inspect_visible_screen" to setOf("что на экране", "посмотри экран", "прочитай экран", "текущий экран"),
+            "device.perform_android_action" to setOf("нажми", "тапни", "свайп", "введи на телефоне", "на телефоне", "открой приложение"),
+            "device.list_workspace_files" to setOf("список файлов", "покажи папку", "посмотри папку", "файлы в папке"),
+            "device.read_workspace_file" to setOf("прочитай файл", "открой файл", "содержимое файла"),
+            "device.create_workspace_text_file" to setOf("создай файл", "запиши в файл", "сохрани файл"),
+            "agent.current_weather" to setOf("погода", "температура", "прогноз погоды"),
+            "agent.current_local_time" to setOf("который час", "текущее время", "сегодняшняя дата"),
+            "agent.memory_search" to setOf("вспомни", "найди в памяти", "что я говорил", "из прошлой беседы"),
+            "agent.plan_task" to setOf("составь план", "разбей на шаги", "план выполнения")
+        )
     }
 
     private fun requiresToolEvidence(request: String): Boolean {
