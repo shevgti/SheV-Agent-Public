@@ -34,7 +34,7 @@ internal class MegaAgentHarness(
         val maxRequestChars: Int = 32_768,
         val maxContextChars: Int = 24_000,
         val maxToolOutputChars: Int = 8_000,
-        val maxRunDurationMillis: Long = 15 * 60 * 1_000L,
+        val maxRunDurationMillis: Long = 30 * 60 * 1_000L,
         val maxToolExecutionMillis: Long = 60_000L,
         val maxConsecutiveFailures: Int = 4
     ) {
@@ -240,7 +240,7 @@ internal class MegaAgentHarness(
                         limits.maxToolSteps
                     ))
                     val result = try {
-                        withTimeout(limits.maxToolExecutionMillis) {
+                        withTimeout(toolTimeoutMillis(decision.id, limits.maxToolExecutionMillis)) {
                             executeTool(
                                 AgentToolRequest(
                                     toolId = decision.id,
@@ -675,16 +675,21 @@ internal class MegaAgentHarness(
         )
     }
 
+    private val termuxShellTimeoutMillis = 20 * 60 * 1_000L
+
+    private fun toolTimeoutMillis(toolId: String, defaultMillis: Long): Long =
+        if (toolId == "agent.termux_shell") termuxShellTimeoutMillis else defaultMillis
+
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell", "bash", "termux", "термукс", "терминал", "gradle", "apk", "собери apk",
             "информация о модели", "параметры модели", "самодиагностика", "самовосстановление", "самоулучшение", "вызови инструмент",
             "диагност", "почему", "медленно", "долго отвечает", "зависает", "тормозит", "не отвечает", "производительност",
             "найди", "поищи", "проверь", "открой", "перейди", "зайди", "скачай", "загрузи",
             "галере", "фото", "браузер", "сайт", "страниц", "прочитай файл", "покажи пап",
             "список файлов", "в интернете", "в сети", "погода", "курс валют", "забронируй",
-            "отправь", "создай файл", "измени файл", "установи приложение", "посмотри на экране"
+            "отправь", "создай файл", "измени файл", "установи приложение", "посмотри на экране", "сборка apk", "скомпилируй приложение"
         ).any { it in text }
     }
 }
