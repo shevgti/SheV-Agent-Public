@@ -2270,6 +2270,20 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = "agent.termux_shell",
+                    title = "Полный терминал Termux",
+                    description = "Выполняет произвольные команды Bash в пользовательской среде Termux, включая установку пакетов, запуск Python/Gradle, работу с файлами и процессами. Требует включённого полного доступа Termux в настройках MegaAgent и разрешения Android; команды выполняются с правами самого Termux, не Android root.",
+                    capabilities = setOf(AgentCapability.WRITE_PROJECT_FILES, AgentCapability.ANALYZE_DATA),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16_000),
+                            ToolInputField("workingDirectory", ToolInputType.STRING, required = false, maxLength = 1_024)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = "agent.self_heal",
                     title = "Самодиагностика и восстановление",
                     description = "Проверяет активный Bonsai runtime и при ошибке пробует безопасно перезагрузить локальную модель без изменения файлов пользователя",
@@ -2588,6 +2602,36 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         AgentToolResult(true, sandbox.execute(command, path, content))
                     } catch (failure: Exception) {
                         AgentToolResult(false, failure.message ?: "Операция песочницы не выполнена.", "SANDBOX_OPERATION_FAILED")
+                    }
+                },
+                "agent.termux_shell" to AgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val command = payload?.get("command")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val workingDirectory = payload?.get("workingDirectory")?.takeIf { it.isJsonPrimitive }?.asString ?: "~/"
+                    val app = getApplication<Application>()
+                    if (!com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(app)) {
+                        AgentToolResult(false, "Полный доступ к Termux выключен в настройках MegaAgent.", "TERMUX_ACCESS_DISABLED")
+                    } else if (com.shev.agent.tools.TermuxBuildBridge.availability(app) != com.shev.agent.tools.TermuxBuildBridge.Availability.Ready) {
+                        AgentToolResult(false, "Termux недоступен или MegaAgent не получил разрешение Android RUN_COMMAND. Открой настройки приложений Android и выдай MegaAgent дополнительное разрешение «Запуск команд в Termux». В Termux также требуется allow-external-apps=true.", "TERMUX_NOT_READY")
+                    } else {
+                        try {
+                            val result = kotlinx.coroutines.runBlocking {
+                                com.shev.agent.tools.TermuxBuildBridge.execute(
+                                    app,
+                                    com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Shell(command, workingDirectory),
+                                    timeoutMs = 20 * 60 * 1000L
+                                )
+                            }
+                            val output = buildString {
+                                append("exitCode=").append(result.exitCode)
+                                if (result.hostError != null) append("\nTermux error: ").append(result.hostError)
+                                if (result.stdout.isNotBlank()) append("\nSTDOUT:\n").append(result.stdout)
+                                if (result.stderr.isNotBlank()) append("\nSTDERR:\n").append(result.stderr)
+                            }
+                            AgentToolResult(result.succeeded, output, if (result.succeeded) null else "TERMUX_COMMAND_FAILED")
+                        } catch (failure: Exception) {
+                            AgentToolResult(false, failure.message ?: "Не удалось выполнить команду Termux.", "TERMUX_COMMAND_FAILED")
+                        }
                     }
                 },
                 "agent.self_heal" to AgentTool { _ ->
