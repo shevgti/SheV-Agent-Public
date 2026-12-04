@@ -30,8 +30,8 @@ class BrowserActionApprovalPolicyTest {
     }
 
     @Test
-    fun unknownActionsAreNotTreatedAsApprovedMutations() {
-        assertFalse(BrowserActionApprovalPolicy.requiresConfirmation("browser_execute_script"))
-        assertFalse(BrowserActionApprovalPolicy.requiresConfirmation("unknown"))
+    fun unknownAndNewOperationsFailClosed() {
+        assertTrue(BrowserActionApprovalPolicy.requiresConfirmation("browser_execute_script"))
+        assertTrue(BrowserActionApprovalPolicy.requiresConfirmation("unknown"))
     }
 }
