@@ -139,7 +139,7 @@ build_project() {
     setsid gradle --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
   fi
   local build_pid=$!
-  printf '%s\\n' "$build_pid" > "$pid_file"
+  printf '%s\n' "$build_pid" > "$pid_file"
   set +e
   wait "$build_pid"
   local build_status=$?
