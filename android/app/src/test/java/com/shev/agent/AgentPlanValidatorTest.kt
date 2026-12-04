@@ -71,6 +71,16 @@ class AgentPlanValidatorTest {
         )
     }
 
+    @Test fun defaultValidatorAcceptsMoreThanEightStepsButRejectsOverThirtyTwo() {
+        val validator = AgentPlanValidator(registry())
+        val nineSteps = (1..9).map { index -> step("step-$index") }
+        val thirtyThreeSteps = (1..33).map { index -> step("step-$index") }
+        assertTrue(validator.validate(AgentPlan("Длинный план", nineSteps)).accepted)
+        assertEquals(
+            AgentPlanRejection.TOO_MANY_STEPS,
+            validator.validate(AgentPlan("Слишком длинный план", thirtyThreeSteps)).rejection
+        )
+    }
     @Test fun rejectsBlankSummaryAndInvalidStepTitle() {
         val validator = AgentPlanValidator(registry())
         assertEquals(
