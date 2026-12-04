@@ -25,11 +25,9 @@ data class TermuxBuildResult(
 }
 
 /**
- * Narrow bridge to an audited runner installed inside Termux.
- *
- * This is intentionally not a shell API: callers can submit only the closed command
- * variants in TermuxBuildCommandPolicy. A build caller must obtain explicit user
- * approval before invoking Command.Build.
+ * Bridge to Termux RUN_COMMAND. Build operations use a fixed runner. Shell operations
+ * deliberately expose the user's Termux account and must remain disabled until the
+ * user enables full Termux access in MegaAgent and grants the Android permission.
  */
 object TermuxBuildBridge {
     const val TERMUX_PACKAGE = "com.termux"
@@ -98,9 +96,9 @@ object TermuxBuildBridge {
         )
         val intent = Intent(ACTION_RUN_COMMAND).apply {
             setClassName(TERMUX_PACKAGE, RUN_SERVICE)
-            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.RUNNER_PATH)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
             putExtra(EXTRA_ARGUMENTS, arguments)
-            putExtra(EXTRA_WORKDIR, "~/")
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
             putExtra(EXTRA_BACKGROUND, true)
             putExtra(EXTRA_COMMAND_LABEL, "MegaAgent Android build")
             putExtra(EXTRA_COMMAND_DESCRIPTION, "Выполняется фиксированная команда локального сборщика MegaAgent.")
