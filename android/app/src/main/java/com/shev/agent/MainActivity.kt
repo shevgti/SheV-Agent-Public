@@ -567,6 +567,7 @@ private fun SettingsScreen(
     var termuxFullAccess by rememberSaveable {
         mutableStateOf(com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(context))
     }
+    var termuxAuditLog by rememberSaveable { mutableStateOf("") }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -597,6 +598,17 @@ private fun SettingsScreen(
                     "Для работы дополнительно нужны разрешение Android «Запуск команд в Termux» для MegaAgent и параметр allow-external-apps=true в настройках Termux. Не выдавай Termux root-доступ, если он не нужен отдельно.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    "Последние 40 вызовов сохраняются локально без вывода команд; распространённые поля токенов/паролей маскируются. Проверь журнал: автоматическая маскировка не может распознать каждый секрет.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                TextButton(onClick = {
+                    termuxAuditLog = com.shev.agent.tools.TermuxBuildBridge.auditLog(context).joinToString("\\n").take(6_000)
+                }) { Text("Показать журнал команд") }
+                if (termuxAuditLog.isNotBlank()) {
+                    Text(termuxAuditLog, style = MaterialTheme.typography.bodySmall)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
                         val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
