@@ -153,6 +153,31 @@ class MegaAgentHarnessTest {
         assertTrue(report.observations.any { "DUPLICATE_CALL_BLOCKED" in it })
     }
     @Test
+    fun finalizerCannotSilentlyRequestAnUnexecutedTool() {
+        var modelCalls = 0
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    modelCalls++
+                    if ("Фактические результаты:" in prompt) {
+                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"second search"}}"""
+                    } else {
+                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"first search"}}"""
+                    }
+                },
+                listOf(searchTool),
+                executeTool = {
+                    AgentToolExecutionResult(AgentToolExecutionStatus.COMPLETED, AgentToolResult(true, "first search completed"))
+                }
+            ).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(1, report.toolCalls)
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.blockedReason.orEmpty().contains("этапе финализации"))
+        assertTrue(report.answer.contains("этот вызов не выполнялся"))
+    }
+    @Test
     fun browserCatalogUsesRussianIntentAliases() {
         val browserTool = AgentToolDescriptor(
             id = "browser.agent_command",
