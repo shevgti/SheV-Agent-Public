@@ -14,7 +14,7 @@ OUTPUT_DIR="$HOME_DIR/megaagent-builds"
 STATE_DIR="$HOME_DIR/.megaagent"
 JAVA_HOME="$PREFIX/lib/jvm/java-21-openjdk"
 export JAVA_HOME ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT"
-export PATH="$JAVA_HOME/bin:$PREFIX/bin:$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
+export PATH="$JAVA_HOME/bin:$PREFIX/bin:$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION:$PATH"
 export TMPDIR="$HOME_DIR/tmp"
 mkdir -p "$TMPDIR" "$STATE_DIR/logs" "$STATE_DIR/runs"
 
@@ -49,7 +49,7 @@ bootstrap() {
   log "Updating Termux package indexes."
   pkg update -y
   log "Installing JDK, Gradle and native build prerequisites."
-  pkg install -y openjdk-21 gradle aapt aapt2 curl unzip coreutils file
+  pkg install -y openjdk-21 gradle aapt aapt2 curl unzip coreutils file util-linux
   mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/licenses"
   local cmdline_zip="$TMPDIR/commandlinetools-linux-$SDK_REVISION.zip"
   if [[ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]]; then
@@ -72,7 +72,7 @@ bootstrap() {
   local sdkmanager="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
   [[ -f "$sdkmanager" ]] || fail "sdkmanager was not installed."
   log "Accepting Android SDK licenses."
-  yes | bash "$sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+  yes | bash "$sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
   log "Installing Android API 37 and Build Tools 37.0.0."
   bash "$sdkmanager" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-37" "build-tools;$BUILD_TOOLS_VERSION"
   [[ -f "$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION/lib/apksigner.jar" ]] || fail "SDK apksigner.jar missing."
@@ -99,6 +99,9 @@ bootstrap() {
     fi
     install -m 755 "$source_dir/$tool" "$target_dir/$tool"
   done
+  ln -sf "$PREFIX/bin/apksigner" "$target_dir/apksigner"
+  ln -sf "$PREFIX/bin/d8" "$target_dir/d8"
+  ln -sf "$PREFIX/bin/r8" "$target_dir/r8"
   rm -rf "$native_unpack" "$native_archive"
   mkdir -p "$HOME_DIR/.gradle"
   local gradle_props="$HOME_DIR/.gradle/gradle.properties"
@@ -130,15 +133,19 @@ build_project() {
   cd "$project_dir"
   if [[ ! -f local.properties ]]; then printf 'sdk.dir=%s\n' "$SDK_ROOT" > local.properties; fi
   log "Building project $project_id"
-  set +e
   if [[ -f ./gradlew ]]; then
-    bash ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee "$log_file"
+    setsid bash ./gradlew --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
   else
-    gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee "$log_file"
+    setsid gradle --no-daemon --stacktrace assembleDebug > "$log_file" 2>&1 &
   fi
-  local build_status="${PIPESTATUS[0]}"
+  local build_pid=$!
+  printf '%s\\n' "$build_pid" > "$pid_file"
+  set +e
+  wait "$build_pid"
+  local build_status=$?
   set -e
   rm -f "$pid_file"
+  cat "$log_file"
   [[ "$build_status" -eq 0 ]] || fail "Gradle failed with exit code $build_status. Log: $log_file"
   mapfile -t apks < <(find "$project_dir" -type f -path '*/build/outputs/apk/debug/*.apk' -size +0c | sort)
   [[ "${#apks[@]}" -eq 1 ]] || fail "Expected exactly one non-empty debug APK, found ${#apks[@]}."
@@ -163,7 +170,7 @@ cancel_build() {
   local pid
   pid="$(cat "$pid_file")"
   [[ "$pid" =~ ^[0-9]+$ ]] || fail "Invalid build PID record."
-  kill -TERM "$pid" 2>/dev/null || fail "Could not signal build process."
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || fail "Could not signal build process."
   rm -f "$pid_file"
   log "Cancellation signal sent for $project_id."
 }
