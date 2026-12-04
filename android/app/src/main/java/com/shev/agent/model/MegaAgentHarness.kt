@@ -677,9 +677,13 @@ internal class MegaAgentHarness(
     }
 
     private val termuxShellTimeoutMillis = 20 * 60 * 1_000L
+    private val termuxSetupTimeoutMillis = 27 * 60 * 1_000L
 
-    private fun toolTimeoutMillis(toolId: String, defaultMillis: Long): Long =
-        if (toolId == "agent.termux_shell") termuxShellTimeoutMillis else defaultMillis
+    private fun toolTimeoutMillis(toolId: String, defaultMillis: Long): Long = when (toolId) {
+        "agent.termux_shell" -> termuxShellTimeoutMillis
+        "agent.termux_setup" -> termuxSetupTimeoutMillis
+        else -> defaultMillis
+    }
 
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
