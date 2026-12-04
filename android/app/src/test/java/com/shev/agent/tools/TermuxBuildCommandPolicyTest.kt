@@ -32,4 +32,22 @@ class TermuxBuildCommandPolicyTest {
         assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Build("demo assembleDebug")))
         assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Build("demo && id")))
     }
+    @Test fun fullShellCommandIsAvailableOnlyAsAnExplicitShellVariant() {
+        val shell = TermuxBuildCommandPolicy.Command.Shell("python --version", "~/projects")
+        assertArrayEquals(arrayOf("-lc", "python --version"), TermuxBuildCommandPolicy.arguments(shell))
+        assertEquals(TermuxBuildCommandPolicy.TERMUX_BASH_PATH, TermuxBuildCommandPolicy.executablePath(shell))
+        assertEquals("~/projects", TermuxBuildCommandPolicy.workingDirectory(shell))
+    }
+
+    @Test fun fullShellRejectsEmptyOversizedAndNulCommands() {
+        assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell(" ")))
+        assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell("x".repeat(16_001))))
+        assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell("echo\\u0000bad")))
+    }
+
+    @Test fun shellWorkingDirectoryIsBoundedAndNonEmpty() {
+        assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell("pwd", "")))
+        assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell("pwd", "x".repeat(1_025))))
+    }
+
 }
