@@ -652,7 +652,7 @@ internal class MegaAgentHarness(
         val TOOL_CATALOG_ALIASES = mapOf(
             "agent.web_search" to setOf("найди", "поищи", "в интернете", "в сети", "источник", "поиск"),
             "browser.agent_command" to setOf("браузер", "открой сайт", "перейди на сайт", "нажми на сайте", "веб-страниц"),
-            "device.inspect_visible_screen" to setOf("что на экране", "посмотри экран", "прочитай экран", "текущий экран"),
+            "device.inspect_visible_screen" to setOf("что на экране", "посмотри экран", "прочитай экран", "текущий экран", "скриншот", "сделай скрин"),
             "device.perform_android_action" to setOf("нажми", "тапни", "свайп", "введи на телефоне", "на телефоне", "открой приложение"),
             "device.list_workspace_files" to setOf("список файлов", "покажи папку", "посмотри папку", "файлы в папке"),
             "device.read_workspace_file" to setOf("прочитай файл", "открой файл", "содержимое файла"),
