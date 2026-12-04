@@ -839,28 +839,6 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         setBonsaiAsPrimary()
     }
 
-    private fun requiresBonsaiTools(message: String): Boolean {
-        val text = message.lowercase()
-        return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell",
-            "самодиагностика", "самовосстановление", "самоулучшение", "информация о модели", "параметры модели", "какая модель", "характеристики модели",
-            "найди", "поищи", "проверь", "открой", "скачай", "загрузи", "галерея", "фото",
-            "браузер", "сайт", "страницу", "страниц", "зайди на", "перейди на",
-            "прочитай файл", "прочитай пап", "покажи пап", "список файлов",
-            "в интернете", "в сети", "погода", "курс валют", "забронируй",
-            "отправь", "создай файл", "измени файл", "установи приложение"
-        ).any { it in text }
-    }
-
-    private fun requiresBonsaiTeam(message: String): Boolean {
-        val text = message.lowercase()
-        return listOf(
-            "разработ", "исслед", "сравн", "проверь", "исправ", "создай", "спроект",
-            "архитект", "составь план", "проанализ", "найди и", "сделай приложение",
-            "проект", "несколько этап"
-        ).any { it in text } || message.length >= 320
-    }
-
     private fun isDevicePermissionQuery(message: String): Boolean {
         val text = message.lowercase()
         return listOf("права доступа", "права телефона", "разрешения телефона", "доступ к телефону", "проверь разрешения")
@@ -935,7 +913,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 // A plain conversational turn must stay on the shortest path: do not
                 // construct Android tools, validate their schemas, or query the skill DB.
                 // This keeps "привет" independent from optional device integrations.
-                val needsTools = requiresBonsaiTools(message) || requiresBonsaiTeam(message)
+                val needsTools = MegaAgentTaskRouter.shouldUseHarness(message)
                 if (!needsTools) {
                     // Ordinary chat must not pay the orchestration/tool-planning cost.
                     // The previous path asked the harness for an effectively unlimited
