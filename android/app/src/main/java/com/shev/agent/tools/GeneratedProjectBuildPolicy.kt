@@ -49,7 +49,6 @@ object GeneratedProjectBuildPolicy {
         return path.endsWith(".kt") || path.endsWith(".java") || path.endsWith(".xml") ||
             path.endsWith(".gradle") || path.endsWith(".kts") || path.endsWith(".properties") ||
             path.endsWith(".pro") || path.endsWith(".txt") || path.endsWith(".json") ||
-            path.endsWith(".md") || path.endsWith(".png") || path.endsWith(".jpg") ||
-            path.endsWith(".webp") || path.endsWith(".svg")
+            path.endsWith(".md") || path.endsWith(".svg")
     }
 }
