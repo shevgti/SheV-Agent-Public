@@ -604,7 +604,7 @@ private fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
                 TextButton(onClick = {
-                    termuxAuditLog = com.shev.agent.tools.TermuxBuildBridge.auditLog(context).joinToString("\\n").take(6_000)
+                    termuxAuditLog = com.shev.agent.tools.TermuxBuildBridge.auditLog(context).joinToString("\n").take(6_000)
                 }) { Text("Показать журнал команд") }
                 if (termuxAuditLog.isNotBlank()) {
                     Text(termuxAuditLog, style = MaterialTheme.typography.bodySmall)
