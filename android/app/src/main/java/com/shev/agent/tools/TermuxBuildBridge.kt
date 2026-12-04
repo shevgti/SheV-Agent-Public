@@ -1,0 +1,146 @@
+package com.shev.agent.tools
+
+import android.Manifest
+import android.app.BroadcastReceiver
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+data class TermuxBuildResult(
+    val exitCode: Int,
+    val stdout: String,
+    val stderr: String,
+    val hostError: String? = null
+) {
+    val succeeded: Boolean get() = exitCode == 0 && hostError == null
+}
+
+/**
+ * Narrow bridge to an audited runner installed inside Termux.
+ *
+ * This is intentionally not a shell API: callers can submit only the closed command
+ * variants in TermuxBuildCommandPolicy. A build caller must obtain explicit user
+ * approval before invoking Command.Build.
+ */
+object TermuxBuildBridge {
+    const val TERMUX_PACKAGE = "com.termux"
+    const val RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND"
+    private const val ACTION_RUN_COMMAND = "com.termux.RUN_COMMAND"
+    private const val RUN_SERVICE = "com.termux.app.RunCommandService"
+    private const val EXTRA_COMMAND_PATH = "com.termux.RUN_COMMAND_PATH"
+    private const val EXTRA_ARGUMENTS = "com.termux.RUN_COMMAND_ARGUMENTS"
+    private const val EXTRA_WORKDIR = "com.termux.RUN_COMMAND_WORKDIR"
+    private const val EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND"
+    private const val EXTRA_COMMAND_LABEL = "com.termux.RUN_COMMAND_COMMAND_LABEL"
+    private const val EXTRA_COMMAND_DESCRIPTION = "com.termux.RUN_COMMAND_COMMAND_DESCRIPTION"
+    private const val EXTRA_PENDING_INTENT = "com.termux.RUN_COMMAND_PENDING_INTENT"
+    private const val EXTRA_PLUGIN_RESULT_BUNDLE = "result"
+    private const val RESULT_STDOUT = "stdout"
+    private const val RESULT_STDERR = "stderr"
+    private const val RESULT_EXIT_CODE = "exitCode"
+    private const val RESULT_ERR = "err"
+    private const val RESULT_ERRMSG = "errmsg"
+    private const val CALLBACK_ID = "megaagent.termux.callback_id"
+    private const val OUTPUT_LIMIT = 24_000
+    private val requestIds = AtomicInteger(40_000)
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.RUNNER_PATH)
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, "~/")
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            return withTimeout(timeoutMs) { deferred.await() }
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
