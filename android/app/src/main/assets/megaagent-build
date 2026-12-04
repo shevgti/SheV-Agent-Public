@@ -129,6 +129,7 @@ build_project() {
   [[ -f "$SDK_ROOT/platforms/android-37/android.jar" ]] || fail "Android SDK is not bootstrapped; run bootstrap first."
   local log_file="$STATE_DIR/logs/$project_id.log"
   local pid_file="$STATE_DIR/runs/$project_id.pid"
+  [[ ! -f "$pid_file" ]] || fail "A build is already active for $project_id."
   mkdir -p "$OUTPUT_DIR/$project_id"
   cd "$project_dir"
   if [[ ! -f local.properties ]]; then printf 'sdk.dir=%s\n' "$SDK_ROOT" > local.properties; fi
