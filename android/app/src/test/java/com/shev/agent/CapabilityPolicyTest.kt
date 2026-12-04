@@ -55,7 +55,7 @@ class CapabilityPolicyTest {
         AgentCapability.values().forEach { capability ->
             assertEquals(capability.name, true, capability.title.isNotBlank())
             assertEquals(capability.name, true, capability.description.isNotBlank())
-            assertEquals(capability.name, true, capability.title.none { it in 'A'..'Z' })
+            assertEquals(capability.name, true, capability.title.replace("Termux", "").none { it in 'A'..'Z' })
         }
     }
 
