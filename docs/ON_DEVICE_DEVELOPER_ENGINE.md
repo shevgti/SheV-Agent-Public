@@ -17,8 +17,8 @@ MegaAgent must create a complete Android project, build it on the phone without 
 2. **Build request policy** — build operations accept only a validated project ID and fixed runner operations. A separate, user-controlled Full Termux Access switch exposes a general Bash tool for users who explicitly want broad automation. The model may provide shell text only while that switch is enabled; executable paths remain fixed, working directories and command size are bounded, and the tool always runs as the Termux app user.
 3. **Local toolchain host** — the bundled Termux runner bootstraps OpenJDK 21, Gradle, Android SDK API 37 / Build Tools 37.0.0, Termux Java wrappers for D8/R8 and apksigner, plus native ARM64 AAPT/AAPT2/AIDL/zipalign. Android command-line tools revision 9123335 and the native build-tools release archive are SHA-256 checked before installation. Existing SDK binaries and Gradle configuration are backed up before replacement.
 4. **Termux bridge** — MegaAgent communicates with Termux RUN_COMMAND using an explicit component and a one-shot result PendingIntent. Build operations use the fixed audited runner. When Full Termux Access is enabled, a separate suspending Bash tool can execute commands as the Termux user; it does not expose a caller-controlled executable path.
-5. **Project transfer** — transfer must avoid Android intent-size limits. Prefer a short-lived authenticated loopback transfer or a user-selected SAF workspace with explicit access. Never put source code or long-lived credentials in command-line arguments. The one-time loopback transfer token is random, short-lived, and scoped to a single local transfer.
-6. **Build approval** — Full Termux Access is currently a global user-controlled grant; a separate per-project build review/approval UI is still pending. Gradle build scripts execute code as the Termux user and must be treated as untrusted. The agent should only build a project when the user explicitly requested that build.
+5. **Project transfer** — project ZIPs and APKs move through one-shot HTTP endpoints bound only to 127.0.0.1. Never put source code or long-lived credentials in command-line arguments. The one-time transfer token is random, short-lived, and scoped to a single local transfer.
+6. **Build approval** — Full Termux Access is currently a global user-controlled grant; a separate per-project build review/approval UI is still pending. Gradle build scripts execute code as the Termux user and must be treated as untrusted. The agent should only build a project when the user explicitly requested that build. The existing chat Stop action cancels the active Gradle process through the runner's cancel operation.
 7. **Verification** — require exactly one non-empty APK, verify APK signature, package metadata, ABI metadata where relevant, and SHA-256. A successful Gradle exit code alone is not success.
 8. **Delivery** — copy the verified APK into app-owned storage and show an artifact card in chat with Share and Install actions. Do not claim delivery until the artifact exists and can be opened.
 9. **Fallback** — if the local toolchain is missing or incompatible, explain the blocker and offer the existing private GitHub Actions builder as an explicit fallback. Never silently upload user source to GitHub.
@@ -39,16 +39,16 @@ The runner expects projects at `~/megaagent-projects/<project-id>` and writes ve
 
 ## Implementation gates
 
-- [ ] Define and unit-test the fixed build request contract.
-- [ ] Implement Termux package/version/permission diagnostics.
-- [ ] Implement the narrow RUN_COMMAND bridge and one-shot result receiver.
+- [x] Define and unit-test the fixed build request contract.
+- [x] Implement Termux presence/permission diagnostics and runner toolchain doctor checks (device validation pending).
+- [x] Implement the narrow RUN_COMMAND bridge and one-shot result receiver.
 - [x] Add a fixed Termux runner with pinned SDK/tool downloads, SHA-256 verification, native ARM64 build-tools installation, backups, diagnostics, and Gradle build/signature checks (device execution still pending).
 - [x] Implement bounded project export/transfer over authenticated loopback and APK return with SHA-256 comparison.
-- [ ] Implement per-project build review/approval UI and connect the runner's cancellation operation to chat controls.
+- [ ] Implement per-project build review/approval UI. Chat Stop already sends a cancellation request to the active Gradle runner.
 - [x] Implement APK signature verification in Termux, SHA-256 comparison on import, package metadata parsing, and chat Share/Install actions (device validation pending).
 - [ ] Add end-to-end tests for success, failure, timeout, cancellation, missing Termux, and malformed APK.
 - [ ] Validate on the POCO F8 Ultra. CI alone is not device validation.
 
 ## Current status
 
-The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation, a closed build-command contract, a RUN_COMMAND transport, a Full Termux Access setting, an agent-facing cancellable Bash tool, a bounded local command audit log, a bundled runner, pinned toolchain bootstrap, validated project transfer, APK return, SHA-256 comparison, package metadata parsing, and chat Share/Install actions. None of the Termux bootstrap/build/transfer path has yet been executed on the user's phone. Full execution requires the Android permission and the Termux allow-external-apps property.
+The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation, a closed build-command contract, a RUN_COMMAND transport, a Full Termux Access setting, an agent-facing bounded Bash tool with timeout, a bounded local command audit log, a bundled runner, pinned toolchain bootstrap, validated project transfer, APK return, SHA-256 comparison, package metadata parsing, and chat Share/Install actions. None of the Termux bootstrap/build/transfer path has yet been executed on the user's phone. The current Full Termux Access preference defaults to enabled in this branch because the user explicitly requested broad Termux access; the user can turn it off at any time in MegaAgent settings. Full execution requires the Android permission and the Termux allow-external-apps property.
