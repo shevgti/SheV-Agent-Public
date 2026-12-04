@@ -678,10 +678,12 @@ internal class MegaAgentHarness(
 
     private val termuxShellTimeoutMillis = 20 * 60 * 1_000L
     private val termuxSetupTimeoutMillis = 27 * 60 * 1_000L
+    private val termuxBuildTimeoutMillis = 25 * 60 * 1_000L
 
     private fun toolTimeoutMillis(toolId: String, defaultMillis: Long): Long = when (toolId) {
         "agent.termux_shell" -> termuxShellTimeoutMillis
         "agent.termux_setup" -> termuxSetupTimeoutMillis
+        "agent.termux_build" -> termuxBuildTimeoutMillis
         else -> defaultMillis
     }
 
