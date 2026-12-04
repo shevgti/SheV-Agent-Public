@@ -313,18 +313,23 @@ internal class MegaAgentHarness(
             if (blockedReason != null) append("\nОграничение цикла: ").append(blockedReason)
         }
         var callsUsed = modelCalls
-        val hardBlocked = blockedReason != null
-        val answer = if (!hardBlocked && callsUsed < limits.maxModelCalls) {
+        var effectiveBlockedReason = blockedReason
+        val canFinalizeWithModel = effectiveBlockedReason == null && callsUsed < limits.maxModelCalls
+        val answer = if (canFinalizeWithModel) {
             val raw = model.generate(boundPrompt(prompt), effectivePerCallTokenBudget).trim()
             callsUsed++
             when (val parsed = parseDecision(raw)) {
                 is Decision.Final -> parsed.answer
-                is Decision.Tool -> ""
+                is Decision.Tool -> {
+                    effectiveBlockedReason = "Модель запросила дополнительный инструмент на этапе финализации; этот вызов не выполнялся."
+                    ""
+                }
                 null -> raw.takeIf {
                     !it.trimStart().startsWith("{") && !it.trimStart().startsWith("```")
                 }.orEmpty()
             }
         } else ""
+        val hardBlocked = effectiveBlockedReason != null
         val safeFallback = buildString {
             append("Не могу подтвердить полное выполнение задачи.")
             val failed = observations.filterNot { it.success }
@@ -332,7 +337,7 @@ internal class MegaAgentHarness(
                 append(" Неуспешные или неподтверждённые действия: ")
                 append(failed.joinToString { "${it.toolId} (${it.status})" }).append('.')
             }
-            if (blockedReason != null) append(' ').append(blockedReason)
+            if (effectiveBlockedReason != null) append(' ').append(effectiveBlockedReason)
         }
         val unresolved = observations.filterNot { it.success }
         // Never show a model-written success summary alongside failed/blocked tool evidence.
@@ -354,7 +359,7 @@ internal class MegaAgentHarness(
             modelCalls = callsUsed,
             toolCalls = toolCalls,
             observations = observations.map { it.render() },
-            blockedReason = blockedReason
+            blockedReason = effectiveBlockedReason
         )
     }
 
