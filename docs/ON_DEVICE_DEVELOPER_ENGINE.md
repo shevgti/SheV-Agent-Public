@@ -35,7 +35,7 @@ The local builder must not receive ChatGPT credentials, GitHub tokens, signing s
 
 The APK now bundles `android/app/src/main/assets/megaagent-build`. The runner supports `doctor`, `bootstrap`, `build <project-id>`, and `cancel <project-id>`. `agent.termux_setup` installs the runner, checks the environment, or performs bootstrap; bootstrap uses Termux packages plus the official Google command-line tools archive and the pinned ARM64 build-tools archive from `amirghm/android-sdk-tools-arm64` release `v0.1.0` (SHA-256 `9b4c329c425ee88d50c20631e4f8ff57e6d6512dc09fa6bd61076a003f1ef53b`). The archive's source and third-party notices are preserved locally. This ARM64 archive is a first release tested on one ARM64 phone/PRoot setup, not yet validated on the POCO F8 Ultra. The bootstrap has not yet been executed on the user's device.
 
-The runner expects projects at `~/megaagent-projects/<project-id>` and writes verified APKs to `~/megaagent-builds/<project-id>/app-debug.apk`. The Android-side project export/transfer into that directory and the APK return/attachment path are still pending.
+The runner expects projects at `~/megaagent-projects/<project-id>` and writes verified APKs to `~/megaagent-builds/<project-id>/app-debug.apk`. Android-side transfer is now implemented: MegaAgent validates the private `filesDir/megaagent-sandbox/projects/<project-id>` tree, enforces file/count/size/path/symlink/secret checks, zips only approved UTF-8 text files, and serves the archive over a one-shot token-authenticated 127.0.0.1 HTTP endpoint. After Gradle and `apksigner` verification, Termux POSTs the APK back over a separate one-shot loopback endpoint; MegaAgent checks the returned SHA-256 against the builder output and parses Android package metadata. The APK is saved under app-private `filesDir/megaagent-artifacts/<project-id>/app-debug.apk` and the chat shows Share APK / Install buttons through FileProvider.
 
 ## Implementation gates
 
@@ -43,7 +43,7 @@ The runner expects projects at `~/megaagent-projects/<project-id>` and writes ve
 - [ ] Implement Termux package/version/permission diagnostics.
 - [ ] Implement the narrow RUN_COMMAND bridge and one-shot result receiver.
 - [x] Add a fixed Termux runner with pinned SDK/tool downloads, SHA-256 verification, native ARM64 build-tools installation, backups, diagnostics, and Gradle build/signature checks (device execution still pending).
-- [ ] Implement bounded project export/transfer and workspace cleanup.
+- [x] Implement bounded project export/transfer over authenticated loopback and APK return with SHA-256 comparison.
 - [ ] Implement build approval UI and cancellation.
 - [ ] Implement APK verification, import, and chat attachment.
 - [ ] Add end-to-end tests for success, failure, timeout, cancellation, missing Termux, and malformed APK.
@@ -51,4 +51,4 @@ The runner expects projects at `~/megaagent-projects/<project-id>` and writes ve
 
 ## Current status
 
-The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation, a closed build-command contract, a RUN_COMMAND transport, a Full Termux Access setting, an agent-facing cancellable Bash tool, a bounded local command audit log, a bundled runner, and a pinned toolchain bootstrap script. The runner/bootstrap have not yet been executed on the user's phone. Android-side project transfer, build approval UI, APK import, and chat delivery are not implemented yet. Full execution requires the Android permission and the Termux allow-external-apps property.
+The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation, a closed build-command contract, a RUN_COMMAND transport, a Full Termux Access setting, an agent-facing cancellable Bash tool, a bounded local command audit log, a bundled runner, pinned toolchain bootstrap, validated project transfer, APK return, SHA-256 comparison, package metadata parsing, and chat Share/Install actions. None of the Termux bootstrap/build/transfer path has yet been executed on the user's phone. Full execution requires the Android permission and the Termux allow-external-apps property.
