@@ -53,7 +53,38 @@ internal class MegaAgentSandbox(rootDirectory: File) {
                     throw failure
                 }
             }
-            else -> throw IllegalArgumentException("Разрешены только команды pwd, list, read_file, write_file. Произвольный shell-код не выполняется.")
+            "replace_file" -> {
+                require(content.toByteArray(StandardCharsets.UTF_8).size <= MAX_BYTES) {
+                    "Текст превышает лимит 512 КиБ."
+                }
+                val file = resolve(path)
+                check(file.isFile) { "Файл для замены не найден; сначала создай его через write_file." }
+                val temp = File(file.parentFile, file.name + ".megaagent-tmp-" + java.util.UUID.randomUUID())
+                try {
+                    temp.outputStream().buffered().use { it.write(content.toByteArray(StandardCharsets.UTF_8)) }
+                    val staged = temp.inputStream().bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    check(staged == content) { "Проверка временного файла не совпала с исходным текстом." }
+                    try {
+                        java.nio.file.Files.move(
+                            temp.toPath(), file.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                        )
+                    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                        java.nio.file.Files.move(
+                            temp.toPath(), file.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                        )
+                    }
+                    val readBack = file.inputStream().bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    check(readBack == content) { "Проверка чтения после замены не совпала с исходным текстом." }
+                    "replaced=true\nread_back_verified=true\npath=" + file.absolutePath + "\nbytes=" + file.length()
+                } catch (failure: Exception) {
+                    temp.delete()
+                    throw failure
+                }
+            }
+            else -> throw IllegalArgumentException("Разрешены только команды pwd, list, read_file, write_file, replace_file. Произвольный shell-код не выполняется.")
         }
     }
 
@@ -61,7 +92,18 @@ internal class MegaAgentSandbox(rootDirectory: File) {
         require(relativePath.isNotBlank()) { "Укажи относительный путь внутри песочницы." }
         val requested = File(relativePath)
         require(!requested.isAbsolute) { "Абсолютные пути запрещены в песочнице." }
-        val resolved = File(root, relativePath).canonicalFile
+        val unresolved = File(root, relativePath)
+        var parent = root
+        relativePath.split(File.separatorChar).dropLast(1).forEach { segment ->
+            parent = File(parent, segment)
+            require(!java.nio.file.Files.isSymbolicLink(parent.toPath())) {
+                "Символические ссылки в путях песочницы запрещены."
+            }
+        }
+        require(!java.nio.file.Files.isSymbolicLink(unresolved.toPath())) {
+            "Символические ссылки в путях песочницы запрещены."
+        }
+        val resolved = unresolved.canonicalFile
         require(resolved.path.startsWith(root.path + File.separator)) {
             "Отказано: путь выходит за пределы песочницы."
         }
