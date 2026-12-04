@@ -14,7 +14,7 @@ MegaAgent must create a complete Android project, build it on the phone without 
 ## Architecture
 
 1. **Project workspace** — model-generated source is stored in a dedicated per-project workspace. Files are path-validated, bounded, and never written over unrelated user files.
-2. **Build request policy** — only a validated project ID and a fixed set of operations are accepted. Model-provided shell commands, executable paths, Gradle task strings, and environment variables are never forwarded to the host.
+2. **Build request policy** — build operations accept only a validated project ID and fixed runner operations. A separate, user-controlled Full Termux Access switch exposes a general Bash tool for users who explicitly want broad automation. The model may provide shell text only while that switch is enabled; executable paths remain fixed, working directories and command size are bounded, and the tool always runs as the Termux app user.
 3. **Local toolchain host** — a dedicated Termux runner provides JDK 21, Gradle, Android SDK Build Tools, native ARM64 AAPT2, D8/R8, zipalign, and apksigner. Toolchain versions and downloaded artifacts must be pinned and checksum-verified.
 4. **Narrow bridge** — MegaAgent communicates with Termux RUN_COMMAND using an explicit component, a fixed runner path, bounded arguments, and a one-shot result PendingIntent. The bridge exposes only `doctor`, `build <project-id>`, and `cancel <build-id>`; it is not a general shell tool.
 5. **Project transfer** — transfer must avoid Android intent-size limits and must not require broad filesystem access. Prefer a short-lived authenticated loopback transfer or a user-selected SAF workspace with explicit access. Never put source code or tokens in command-line arguments.
@@ -25,7 +25,7 @@ MegaAgent must create a complete Android project, build it on the phone without 
 
 ## Security constraints
 
-Termux RUN_COMMAND is a privileged bridge into the Termux app's user context. Its documented setup requires the Android `com.termux.permission.RUN_COMMAND` permission and `allow-external-apps=true`. That setting must be explained and enabled only with the user's explicit consent. The app must never accept arbitrary executable paths or shell text from the model. The bridge must use a fixed, audited runner and must not return unrelated Termux session output.
+Termux RUN_COMMAND is a privileged bridge into the Termux app's user context. Its documented setup requires the Android `com.termux.permission.RUN_COMMAND` permission and `allow-external-apps=true`. The full-shell option deliberately grants the model the ability to execute arbitrary Bash commands as the Termux user, including modifying or deleting Termux files, installing packages, using the network, and controlling processes. Prompt-injection from web pages or project files can therefore cause harmful commands. The option is user-controlled, can be switched off in MegaAgent settings, and must never be enabled silently. It is not Android root unless the user separately configured root access inside Termux. Executable paths remain fixed; command text and working directory are bounded; output is truncated; commands have a timeout.
 
 The RUN_COMMAND result callback is delivered through a PendingIntent. Use a unique one-shot request code per invocation, enforce bounded output, and handle missing/late callbacks and Termux-not-installed/version-too-old states.
 
@@ -45,4 +45,4 @@ The local builder must not receive ChatGPT credentials, GitHub tokens, signing s
 
 ## Current status
 
-The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation plus an initial closed Termux command contract and RUN_COMMAND transport scaffold. The Termux runner, guided bootstrap/toolchain provisioning, project transfer, build approval UI, APK verification/import, and chat delivery are not implemented yet. The bridge cannot build until the fixed runner is installed and the user has explicitly enabled the required Termux integration.
+The existing Developer Engine includes the GitHub Actions snapshot policy/workflow foundation, a closed build-command contract, a RUN_COMMAND transport scaffold, a Full Termux Access setting, and an agent-facing Bash tool. The fixed build runner, guided bootstrap/toolchain provisioning, project transfer, build approval UI, APK verification/import, and chat delivery are not implemented yet. The bridge cannot build until the fixed runner is installed and the user has explicitly enabled the required Termux integration. Full shell execution also requires the Android permission and Termux allow-external-apps property.
