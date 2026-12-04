@@ -161,6 +161,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private var responseJob: Job? = null
     private val pendingGallerySelections = ConcurrentHashMap<String, CompletableDeferred<AgentToolResult>>()
     private val pendingBrowserApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    // The UI can display only one approval dialog; atomically reject concurrent requests.
+    private val browserApprovalInFlight = AtomicBoolean(false)
     private val agentBrowserCommandNames = setOf(
         "browser_observe", "browser_navigate", "browser_click", "browser_type_text",
         "browser_select_option", "browser_scroll", "browser_press_keys", "browser_go_back",
@@ -626,12 +628,14 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private suspend fun awaitBrowserActionApproval(toolName: String, argumentsJson: String): Boolean {
-        if (pendingBrowserApprovals.isNotEmpty()) return false
+        // isNotEmpty()+put() is racy: two concurrent tool coroutines could both pass
+        // and overwrite the single dialog state. Only one request may own the UI slot.
+        if (!browserApprovalInFlight.compareAndSet(false, true)) return false
         val requestId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<Boolean>()
         pendingBrowserApprovals[requestId] = deferred
         mutableState.update {
-            it.copy(browserActionApproval = BrowserActionApproval(requestId, toolName, argumentsJson.take(2_000)))
+            it.copy(browserActionApproval = BrowserActionApproval(requestId, toolName, argumentsJson))
         }
         return try {
             withTimeout(120_000L) { deferred.await() }
@@ -642,6 +646,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             mutableState.update {
                 if (it.browserActionApproval?.requestId == requestId) it.copy(browserActionApproval = null) else it
             }
+            browserApprovalInFlight.set(false)
         }
     }
 
