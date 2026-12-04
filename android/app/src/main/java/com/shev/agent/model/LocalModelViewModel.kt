@@ -2273,7 +2273,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     id = "agent.termux_shell",
                     title = "Полный терминал Termux",
                     description = "Выполняет произвольные команды Bash в пользовательской среде Termux, включая установку пакетов, запуск Python/Gradle, работу с файлами и процессами. Требует включённого полного доступа Termux в настройках MegaAgent и разрешения Android; команды выполняются с правами самого Termux, не Android root.",
-                    capabilities = setOf(AgentCapability.WRITE_PROJECT_FILES, AgentCapability.ANALYZE_DATA),
+                    capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
                     inputSchema = ToolInputSchema(
                         listOf(
                             ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16_000),
@@ -2780,9 +2780,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                             )
                             val output = buildString {
                                 append("exitCode=").append(result.exitCode)
-                                if (result.hostError != null) append("\\nTermux error: ").append(result.hostError)
-                                if (result.stdout.isNotBlank()) append("\\nSTDOUT:\\n").append(result.stdout)
-                                if (result.stderr.isNotBlank()) append("\\nSTDERR:\\n").append(result.stderr)
+                                if (result.hostError != null) append("\nTermux error: ").append(result.hostError)
+                                if (result.stdout.isNotBlank()) append("\nSTDOUT:\n").append(result.stdout)
+                                if (result.stderr.isNotBlank()) append("\nSTDERR:\n").append(result.stderr)
                             }
                             AgentToolResult(result.succeeded, output, if (result.succeeded) null else "TERMUX_COMMAND_FAILED")
                         } catch (cancelled: CancellationException) {
@@ -2890,9 +2890,13 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentCapability.ANALYZE_DATA,
                 AgentCapability.READ_LOCAL_DATA,
                 AgentCapability.CREATE_DRAFT,
-                AgentCapability.READ_REMOTE_DATA
+                AgentCapability.READ_REMOTE_DATA,
+                AgentCapability.FULL_TERMUX_ACCESS
             ),
-            explicitlyApprovedCapabilities = setOf(AgentCapability.READ_REMOTE_DATA)
+            explicitlyApprovedCapabilities = setOf(
+                AgentCapability.READ_REMOTE_DATA,
+                AgentCapability.FULL_TERMUX_ACCESS
+            )
         )
         val tools = SheVAgentAdkTools(
             executor,
