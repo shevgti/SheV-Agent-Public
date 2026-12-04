@@ -30,6 +30,12 @@ class BrowserActionApprovalPolicyTest {
     }
 
     @Test
+    fun approvalDetailsMustFitCompletelyOnScreen() {
+        assertTrue(BrowserActionApprovalPolicy.canShowCompleteApprovalDetails("x".repeat(2_000)))
+        assertFalse(BrowserActionApprovalPolicy.canShowCompleteApprovalDetails("x".repeat(2_001)))
+    }
+
+    @Test
     fun unknownAndNewOperationsFailClosed() {
         assertTrue(BrowserActionApprovalPolicy.requiresConfirmation("browser_execute_script"))
         assertTrue(BrowserActionApprovalPolicy.requiresConfirmation("unknown"))
