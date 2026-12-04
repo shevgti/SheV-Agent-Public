@@ -97,15 +97,12 @@ jobs:
             exit 1
           }
           APK="${APKS[0]}"
-          command -v apksigner >/dev/null 2>&1 || {
-            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          }
-          if [[ -z "${APKSIGNER:-}" ]]; then
-            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          fi
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           [[ -x "$APKSIGNER" ]] || { echo "::error::apksigner not found"; exit 1; }
+          [[ -x "$AAPT" ]] || { echo "::error::aapt not found"; exit 1; }
           "$APKSIGNER" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/$(basename "$(dirname "$APKSIGNER")")/aapt" dump badging "$APK" > apk-badging.txt
+          "$AAPT" dump badging "$APK" > apk-badging.txt
           grep -q '^package:' apk-badging.txt
           mkdir -p "$GITHUB_WORKSPACE/verified-output"
           cp "$APK" "$GITHUB_WORKSPACE/verified-output/generated-debug.apk"
