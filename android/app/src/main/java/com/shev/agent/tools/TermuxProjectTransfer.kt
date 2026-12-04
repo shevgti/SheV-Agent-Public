@@ -26,18 +26,39 @@ internal class TermuxProjectTransfer(private val context: Context) {
             return TermuxBuildResult(-1, "", "", "Недопустимый ID проекта.")
         }
         val sandboxRoot = File(context.filesDir, "megaagent-sandbox").canonicalFile
-        val projectRoot = File(sandboxRoot, "projects/" + projectId).canonicalFile
+        val projectsDirectory = File(sandboxRoot, "projects")
+        val projectCandidate = File(projectsDirectory, projectId)
+        if (Files.isSymbolicLink(projectsDirectory.toPath()) || Files.isSymbolicLink(projectCandidate.toPath())) {
+            return TermuxBuildResult(-1, "", "", "Каталог проекта содержит символическую ссылку; передача отклонена.")
+        }
+        val projectRoot = projectCandidate.canonicalFile
         if (!projectRoot.path.startsWith(sandboxRoot.path + File.separator) || !projectRoot.isDirectory) {
             return TermuxBuildResult(-1, "", "", "Проект не найден в приватной песочнице MegaAgent: projects/" + projectId)
         }
 
         val fileMap = linkedMapOf<String, String>()
         try {
-            val entries = projectRoot.walkTopDown().toList()
+            val entries = projectRoot.walkTopDown().take(MAX_PROJECT_ENTRIES + 1).toList()
+            if (entries.size > MAX_PROJECT_ENTRIES) {
+                return TermuxBuildResult(-1, "", "", "В проекте слишком много файлов и каталогов.")
+            }
             if (entries.any { Files.isSymbolicLink(it.toPath()) }) {
                 return TermuxBuildResult(-1, "", "", "Проект содержит символическую ссылку; передача отклонена.")
             }
+            var totalBytes = 0L
+            var fileCount = 0
             for (file in entries.filter { it.isFile }) {
+                fileCount++
+                if (fileCount > GeneratedProjectBuildPolicy.MAX_FILES) {
+                    return TermuxBuildResult(-1, "", "", "В проекте превышен лимит файлов.")
+                }
+                if (file.length() > GeneratedProjectBuildPolicy.MAX_FILE_BYTES) {
+                    return TermuxBuildResult(-1, "", "", "Файл превышает лимит размера: " + file.name)
+                }
+                totalBytes += file.length()
+                if (totalBytes > GeneratedProjectBuildPolicy.MAX_TOTAL_BYTES) {
+                    return TermuxBuildResult(-1, "", "", "Проект превышает общий лимит размера.")
+                }
                 val canonical = file.canonicalFile
                 if (!canonical.path.startsWith(projectRoot.path + File.separator)) {
                     return TermuxBuildResult(-1, "", "", "Файл выходит за пределы каталога проекта.")
@@ -155,5 +176,6 @@ internal class TermuxProjectTransfer(private val context: Context) {
     private companion object {
         const val TRANSFER_TIMEOUT_MS = 180_000L
         const val MAX_HTTP_HEADER_BYTES = 16_384
+        const val MAX_PROJECT_ENTRIES = 512
     }
 }
