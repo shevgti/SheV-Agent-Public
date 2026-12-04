@@ -173,6 +173,17 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     )
 
     init {
+        val artifactPreferences = application.getSharedPreferences("megaagent_artifacts", Application.MODE_PRIVATE)
+        val savedApkPath = artifactPreferences.getString("latest_apk_path", null)
+        if (!savedApkPath.isNullOrBlank() && java.io.File(savedApkPath).isFile) {
+            mutableState.update {
+                it.copy(
+                    latestBuiltApkPath = savedApkPath,
+                    latestBuiltApkPackage = artifactPreferences.getString("latest_apk_package", null),
+                    latestBuiltApkSha256 = artifactPreferences.getString("latest_apk_sha256", null)
+                )
+            }
+        }
         val gatewayPreferences = application.getSharedPreferences("shev_omniroute", Application.MODE_PRIVATE)
         val openAiPreferences = application.getSharedPreferences("shev_openai", Application.MODE_PRIVATE)
         val geminiPreferences = application.getSharedPreferences("shev_gemini", Application.MODE_PRIVATE)
@@ -2838,6 +2849,11 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                             if (!imported.succeeded) {
                                                 AgentToolResult(false, output + "\nAPK собран, но не удалось вернуть его в MegaAgent: " + imported.error.orEmpty(), "APK_IMPORT_FAILED")
                                             } else {
+                                                app.getSharedPreferences("megaagent_artifacts", Application.MODE_PRIVATE).edit()
+                                                    .putString("latest_apk_path", imported.file?.absolutePath)
+                                                    .putString("latest_apk_package", imported.packageName)
+                                                    .putString("latest_apk_sha256", imported.sha256)
+                                                    .apply()
                                                 mutableState.value = mutableState.value.copy(
                                                     latestBuiltApkPath = imported.file?.absolutePath,
                                                     latestBuiltApkPackage = imported.packageName,
