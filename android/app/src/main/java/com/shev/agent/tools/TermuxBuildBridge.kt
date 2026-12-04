@@ -93,7 +93,7 @@ object TermuxBuildBridge {
         }
         val safeCommand = rawCommand
             .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
-            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)('[^']*'|\\"[^\\"]*\\"|[^\\s]+)"), "$1$2[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
             .take(180)
         val cwd = if (command is Command.Shell) command.workingDirectory else "~/"
         newArray.put(
@@ -176,7 +176,7 @@ object TermuxBuildBridge {
         } finally {
             pending.remove(callbackId)
             pendingIntent.cancel()
-            recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt)
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
         }
     }
 
