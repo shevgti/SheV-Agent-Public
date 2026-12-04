@@ -24,13 +24,16 @@ internal class MegaAgentHarness(
     private val limits: Limits = Limits()
 ) {
     data class Limits(
-        val maxModelCalls: Int = Int.MAX_VALUE,
-        val maxToolSteps: Int = Int.MAX_VALUE,
+        // Generous task limits preserve long workflows without permitting an endless loop.
+        val maxModelCalls: Int = 96,
+        val maxToolSteps: Int = 64,
         // Native runtime caps generation to remaining context; avoid truncating tool-call JSON.
         val maxTokensPerCall: Int = 512,
-        val maxRequestChars: Int = Int.MAX_VALUE,
-        val maxContextChars: Int = Int.MAX_VALUE,
-        val maxToolOutputChars: Int = Int.MAX_VALUE
+        val maxRequestChars: Int = 32_768,
+        val maxContextChars: Int = 24_000,
+        val maxToolOutputChars: Int = 8_000,
+        val maxRunDurationMillis: Long = 15 * 60 * 1_000L,
+        val maxConsecutiveFailures: Int = 4
     ) {
         init {
             require(maxModelCalls > 0)
@@ -39,6 +42,8 @@ internal class MegaAgentHarness(
             require(maxRequestChars > 0)
             require(maxContextChars >= 0)
             require(maxToolOutputChars > 0)
+            require(maxRunDurationMillis > 0)
+            require(maxConsecutiveFailures > 0)
         }
     }
 
@@ -90,8 +95,12 @@ internal class MegaAgentHarness(
         onProgress: suspend (Progress) -> Unit = {}
     ): Report {
         require(request.isNotBlank()) { "Пустая задача MegaAgent." }
-        val boundedRequest = request.take(limits.maxRequestChars)
+        require(request.length <= limits.maxRequestChars) {
+            "Задача слишком большая для одного запуска MegaAgent (${request.length}/${limits.maxRequestChars} символов). Раздели её на части."
+        }
+        val boundedRequest = request
         val context = conversationContext.takeLast(limits.maxContextChars)
+        val startedAtNanos = System.nanoTime()
         val skills = verifiedSkillContext
         val catalog = buildCatalog(boundedRequest)
         val observations = mutableListOf<Observation>()
@@ -104,6 +113,24 @@ internal class MegaAgentHarness(
 
         onProgress(Progress(Phase.ROUTING, "MegaAgent анализирует задачу и выбирает способ выполнения."))
         while (true) {
+            val elapsedMillis = (System.nanoTime() - startedAtNanos) / 1_000_000L
+            val consecutiveFailures = observations.asReversed().takeWhile { !it.success }.size
+            val stopReason = when {
+                modelCalls >= limits.maxModelCalls -> "Достигнут безопасный бюджет вызовов модели (${limits.maxModelCalls})."
+                elapsedMillis >= limits.maxRunDurationMillis -> "Истекло безопасное время выполнения задачи (${limits.maxRunDurationMillis / 60_000L} мин.)."
+                consecutiveFailures >= limits.maxConsecutiveFailures -> "Остановка после ${limits.maxConsecutiveFailures} последовательных неуспешных действий без подтверждённого прогресса."
+                else -> null
+            }
+            if (stopReason != null) {
+                return finalizeFromEvidence(
+                    request = boundedRequest,
+                    observations = observations,
+                    modelCalls = modelCalls,
+                    toolCalls = toolCalls,
+                    blockedReason = stopReason,
+                    onProgress = onProgress
+                )
+            }
             onProgress(Progress(
                 if (observations.isEmpty()) Phase.PLANNING else Phase.VERIFYING,
                 if (observations.isEmpty()) "Формирую план действий." else "Проверяю результаты и определяю следующий шаг.",
@@ -586,10 +613,28 @@ internal class MegaAgentHarness(
         if (isJsonPrimitive && asJsonPrimitive.isString) asString else toString()
 
     private fun fingerprint(decision: Decision.Tool): String {
-        val source = "${decision.id}| ${decision.capability.name}| ${decision.input}"
+        val canonicalInput = runCatching {
+            canonicalJson(JsonParser.parseString(decision.input))
+        }.getOrDefault(decision.input.trim())
+        val source = "${decision.id}|${decision.capability.name}|$canonicalInput"
         return MessageDigest.getInstance("SHA-256")
             .digest(source.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+    }
+
+    /** Stable JSON serialization makes whitespace and object-key order irrelevant to repeat detection. */
+    private fun canonicalJson(element: com.google.gson.JsonElement): String = when {
+        element.isJsonObject -> {
+            val sorted = com.google.gson.JsonObject()
+            element.asJsonObject.entrySet().sortedBy { it.key }.forEach { (key, value) ->
+                sorted.add(key, com.google.gson.JsonParser.parseString(canonicalJson(value)))
+            }
+            sorted.toString()
+        }
+        element.isJsonArray -> element.asJsonArray.joinToString(prefix = "[", postfix = "]") {
+            canonicalJson(it)
+        }
+        else -> element.toString()
     }
 
     private fun requiresToolEvidence(request: String): Boolean {
