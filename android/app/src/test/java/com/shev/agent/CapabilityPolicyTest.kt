@@ -39,7 +39,8 @@ class CapabilityPolicyTest {
             AgentCapability.SPEND_MONEY,
             AgentCapability.DELETE_OR_OVERWRITE_DATA,
             AgentCapability.CHANGE_ACCESS_OR_SECURITY,
-            AgentCapability.CONTROL_DEVICE_SETTINGS
+            AgentCapability.CONTROL_DEVICE_SETTINGS,
+            AgentCapability.FULL_TERMUX_ACCESS
         )
         critical.forEach { capability ->
             assertEquals(
