@@ -27,6 +27,7 @@ class MegaAgentHarnessTest {
         assertEquals(64, limits.maxToolSteps)
         assertEquals(512, limits.maxTokensPerCall)
         assertEquals(15 * 60 * 1_000L, limits.maxRunDurationMillis)
+        assertEquals(60_000L, limits.maxToolExecutionMillis)
         assertEquals(4, limits.maxConsecutiveFailures)
         assertEquals(32_768, limits.maxRequestChars)
         assertEquals(24_000, limits.maxContextChars)
@@ -205,6 +206,30 @@ class MegaAgentHarnessTest {
 
         assertTrue(firstPrompt.contains("browser.agent_command"))
         assertTrue(firstPrompt.contains("argumentsJson"))
+    }
+    @Test
+    fun toolTimeoutIsReportedWithoutCancellingTheWholeAgentRun() {
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    if ("Фактические результаты:" in prompt) {
+                        """{"action":"final","answer":"Попытка завершена."}"""
+                    } else {
+                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"slow"}}"""
+                    }
+                },
+                listOf(searchTool),
+                executeTool = {
+                    kotlinx.coroutines.delay(100)
+                    AgentToolExecutionResult(AgentToolExecutionStatus.COMPLETED, AgentToolResult(true, "too late"))
+                },
+                limits = MegaAgentHarness.Limits(maxToolExecutionMillis = 10)
+            ).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+        assertTrue(report.observations.single().contains("TOOL_TIMEOUT"))
+        assertFalse(report.answer.contains("too late"))
     }
     @Test
     fun stopsAfterConfiguredConsecutiveFailuresWithoutProgress() {
