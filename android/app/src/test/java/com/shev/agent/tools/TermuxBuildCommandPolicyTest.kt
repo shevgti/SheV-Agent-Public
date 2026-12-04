@@ -6,6 +6,7 @@ import org.junit.Test
 class TermuxBuildCommandPolicyTest {
     @Test fun doctorUsesOnlyFixedOperation() {
         assertArrayEquals(arrayOf("doctor"), TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Doctor))
+        assertArrayEquals(arrayOf("bootstrap"), TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Bootstrap))
     }
 
     @Test fun buildAcceptsOnlySafeProjectIdentifiers() {
