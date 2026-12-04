@@ -2164,7 +2164,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentToolDescriptor(
                     id = "agent.plan_task",
                     title = "Планирование задачи",
-                    description = "Фиксирует краткий упорядоченный план из 1–8 шагов перед выполнением многошаговой задачи",
+                    description = "Проверяет и возвращает краткий список шагов в наблюдение текущего запуска; не сохраняет отдельное поручение, не выдаёт разрешения и не выполняет инструменты",
                     capabilities = setOf(AgentCapability.ANALYZE_DATA),
                     inputSchema = ToolInputSchema(
                         listOf(
