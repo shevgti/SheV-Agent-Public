@@ -2257,11 +2257,11 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentToolDescriptor(
                     id = "agent.sandbox",
                     title = "Изолированная песочница файлов",
-                    description = "Выполняет только pwd/list/read_file/write_file внутри приватной папки приложения; запись создаёт новый файл и проверяет чтение обратно; произвольный shell-код запрещён",
+                    description = "Работает только внутри приватной папки приложения: pwd/list/read_file/write_file/replace_file. replace_file атомарно заменяет существующий текстовый файл и проверяет чтение обратно. Проекты для локальной сборки размещай в projects/<projectId>/.",
                     capabilities = setOf(AgentCapability.ANALYZE_DATA),
                     inputSchema = ToolInputSchema(
                         listOf(
-                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16, allowedValues = setOf("pwd", "list", "read_file", "write_file")),
+                            ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16, allowedValues = setOf("pwd", "list", "read_file", "write_file", "replace_file")),
                             ToolInputField("path", ToolInputType.STRING, required = false, maxLength = 240),
                             ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 7_600)
                         )
