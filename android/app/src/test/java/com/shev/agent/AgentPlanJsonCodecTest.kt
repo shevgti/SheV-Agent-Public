@@ -46,6 +46,17 @@ class AgentPlanJsonCodecTest {
     }
 
     @Test
+    fun supportsThirtyTwoStepPlansAndRejectsThirtyThree() {
+        fun jsonFor(count: Int): String {
+            val steps = (1..count).joinToString(",") { index ->
+                """{"id":"step-$index","title":"Step $index","toolId":"agent.web_search","capability":"READ_REMOTE_DATA","input":"{}"}"""
+            }
+            return """{"summary":"Long plan","steps":[$steps]}"""
+        }
+        assertEquals(32, AgentPlanJsonCodec.decode(jsonFor(32))?.steps?.size)
+        assertNull(AgentPlanJsonCodec.decode(jsonFor(33)))
+    }
+    @Test
     fun rejectsOversizedPlan() {
         assertNull(AgentPlanJsonCodec.decode(" ".repeat(AgentPlanJsonCodec.MAX_PLAN_JSON_CHARS + 1)))
     }
