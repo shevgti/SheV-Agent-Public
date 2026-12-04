@@ -153,7 +153,7 @@ build_project() {
   local build_status=$?
   set -e
   rm -f "$pid_file"
-  tail -c 12000 "$log_file"
+  tail -c 5000 "$log_file"
   [[ "$build_status" -eq 0 ]] || fail "Gradle failed with exit code $build_status. Log: $log_file"
   mapfile -t apks < <(find "$project_dir" -type f -path '*/build/outputs/apk/debug/*.apk' -size +0c | sort)
   [[ "${#apks[@]}" -eq 1 ]] || fail "Expected exactly one non-empty debug APK, found ${#apks[@]}."
