@@ -2829,17 +2829,17 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                     } else {
                                         val expectedSha = Regex("(?m)^([a-fA-F0-9]{64})\\s+").find(build.stdout)?.groupValues?.get(1)
                                         if (expectedSha == null) {
-                                            AgentToolResult(false, output + "\\nНе удалось извлечь SHA-256 APK из результата сборщика.", "APK_HASH_MISSING")
+                                            AgentToolResult(false, output + "\nНе удалось извлечь SHA-256 APK из результата сборщика.", "APK_HASH_MISSING")
                                         } else {
                                             val imported = com.shev.agent.tools.TermuxApkTransfer(app).receive(projectId, expectedSha)
                                             if (!imported.succeeded) {
-                                                AgentToolResult(false, output + "\\nAPK собран, но не удалось вернуть его в MegaAgent: " + imported.error.orEmpty(), "APK_IMPORT_FAILED")
+                                                AgentToolResult(false, output + "\nAPK собран, но не удалось вернуть его в MegaAgent: " + imported.error.orEmpty(), "APK_IMPORT_FAILED")
                                             } else {
                                                 AgentToolResult(
                                                     true,
-                                                    output + "\\nAPK_READY=true\\npackage=" + imported.packageName.orEmpty() +
-                                                        "\\nsha256=" + imported.sha256.orEmpty() +
-                                                        "\\nprivate_path=" + imported.file?.absolutePath.orEmpty(),
+                                                    output + "\nAPK_READY=true\npackage=" + imported.packageName.orEmpty() +
+                                                        "\nsha256=" + imported.sha256.orEmpty() +
+                                                        "\nprivate_path=" + imported.file?.absolutePath.orEmpty(),
                                                     null
                                                 )
                                             }
