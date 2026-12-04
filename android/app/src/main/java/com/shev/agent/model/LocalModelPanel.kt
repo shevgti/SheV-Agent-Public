@@ -439,6 +439,30 @@ fun LocalModelPanel(
         )
     }
 
+    state.browserActionApproval?.let { approval ->
+        AlertDialog(
+            onDismissRequest = { viewModel.respondToBrowserActionApproval(approval.requestId, false) },
+            title = { Text("Разрешить действие в браузере?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Команда: ${approval.command}")
+                    Text(approval.detail, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Это действие может изменить данные на сайте или отправить введённую информацию. Разрешение действует только на этот один вызов.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.respondToBrowserActionApproval(approval.requestId, true) }) { Text("Разрешить один раз") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.respondToBrowserActionApproval(approval.requestId, false) }) { Text("Отклонить") }
+            }
+        )
+    }
+
 
     Column(
         modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp),
