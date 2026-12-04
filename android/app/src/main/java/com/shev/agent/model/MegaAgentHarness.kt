@@ -9,6 +9,8 @@ import com.shev.agent.tools.AgentToolRequest
 import com.shev.agent.tools.AgentToolResult
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 
 /**
  * MegaAgent's own execution harness for Bonsai 4B.
@@ -33,6 +35,7 @@ internal class MegaAgentHarness(
         val maxContextChars: Int = 24_000,
         val maxToolOutputChars: Int = 8_000,
         val maxRunDurationMillis: Long = 15 * 60 * 1_000L,
+        val maxToolExecutionMillis: Long = 60_000L,
         val maxConsecutiveFailures: Int = 4
     ) {
         init {
@@ -43,6 +46,7 @@ internal class MegaAgentHarness(
             require(maxContextChars >= 0)
             require(maxToolOutputChars > 0)
             require(maxRunDurationMillis > 0)
+            require(maxToolExecutionMillis > 0)
             require(maxConsecutiveFailures > 0)
         }
     }
@@ -236,12 +240,19 @@ internal class MegaAgentHarness(
                         limits.maxToolSteps
                     ))
                     val result = try {
-                        executeTool(
-                            AgentToolRequest(
-                                toolId = decision.id,
-                                capability = decision.capability,
-                                input = decision.input
+                        withTimeout(limits.maxToolExecutionMillis) {
+                            executeTool(
+                                AgentToolRequest(
+                                    toolId = decision.id,
+                                    capability = decision.capability,
+                                    input = decision.input
+                                )
                             )
+                        }
+                    } catch (_: TimeoutCancellationException) {
+                        AgentToolExecutionResult(
+                            AgentToolExecutionStatus.HANDLER_FAILED,
+                            AgentToolResult(false, "Инструмент превысил лимит времени \${limits.maxToolExecutionMillis} мс.", "TOOL_TIMEOUT")
                         )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
