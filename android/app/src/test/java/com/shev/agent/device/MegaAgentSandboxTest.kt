@@ -42,4 +42,19 @@ class MegaAgentSandboxTest {
             root.deleteRecursively()
         }
     }
+    @Test
+    fun replacesExistingProjectFileAtomicallyInsideSandbox() {
+        val root = Files.createTempDirectory("megaagent-sandbox-replace-test").toFile()
+        try {
+            val sandbox = MegaAgentSandbox(root)
+            sandbox.execute("write_file", "projects/demo/MainActivity.kt", "class MainActivity")
+            val replaced = sandbox.execute("replace_file", "projects/demo/MainActivity.kt", "class MainActivity { fun main() = Unit }")
+            assertTrue(replaced.contains("replaced=true"))
+            assertTrue(replaced.contains("read_back_verified=true"))
+            assertTrue(sandbox.execute("read_file", "projects/demo/MainActivity.kt").endsWith("content=class MainActivity { fun main() = Unit }"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }
