@@ -76,7 +76,7 @@ object TermuxBuildBridge {
         }.asReversed()
     }
 
-    private fun recordAudit(context: Context, command: Command, exitCode: Int, durationMs: Long) {
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
             ?: org.json.JSONArray()
@@ -86,16 +86,16 @@ object TermuxBuildBridge {
             newArray.put(current.getJSONObject(index))
         }
         val rawCommand = when (command) {
-            Command.Doctor -> "doctor"
-            is Command.Build -> "build ${command.projectId}"
-            is Command.Cancel -> "cancel ${command.buildId}"
-            is Command.Shell -> command.command
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
         }
         val safeCommand = rawCommand
             .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
             .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
             .take(180)
-        val cwd = if (command is Command.Shell) command.workingDirectory else "~/"
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
         newArray.put(
             org.json.JSONObject()
                 .put("time", System.currentTimeMillis())
