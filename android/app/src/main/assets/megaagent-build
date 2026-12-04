@@ -121,6 +121,12 @@ bootstrap() {
   if ! grep -q '^org.gradle.jvmargs=' "$gradle_props"; then
     printf '\norg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8\n' >> "$gradle_props"
   fi
+  if ! grep -q '^org.gradle.workers.max=' "$gradle_props"; then
+    printf '\norg.gradle.workers.max=4\n' >> "$gradle_props"
+  fi
+  if ! grep -q '^org.gradle.parallel=' "$gradle_props"; then
+    printf '\norg.gradle.parallel=true\n' >> "$gradle_props"
+  fi
   log "Bootstrap finished. Running toolchain diagnostics."
   doctor
 }
