@@ -88,3 +88,13 @@
 - Ошибка инструмента не превращается в успех.
 - Длинная задача может пройти более 17 шагов, но watchdog исключает бесконечный цикл.
 - Сборка содержит Bonsai ARM64 native libraries.
+
+## Browser mutation approval gate
+
+The shared browser adapter now classifies potentially state-changing operations separately from observation/navigation:
+- Read-only path: observe, navigate, scroll, history navigation, reload, scroll-into-view.
+- Confirmation-required path: click, type text, select option, press keys, long press.
+
+For each confirmation-required command, the host displays the exact command and bounded argument payload in a native confirmation dialog. Approval is a one-shot deferred response tied to a random request ID; it is not persisted or reused for later actions. Reject, timeout, or missing response returns `BROWSER_ACTION_NOT_APPROVED` without invoking the browser adapter. This is intentionally conservative: the user must approve each state-changing browser operation separately.
+
+Tests cover the action classification. End-to-end UI/host confirmation behavior still requires JVM/Compose validation and POCO device testing.
