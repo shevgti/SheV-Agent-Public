@@ -49,7 +49,7 @@ bootstrap() {
   log "Updating Termux package indexes."
   pkg update -y
   log "Installing JDK, Gradle and native build prerequisites."
-  pkg install -y openjdk-21 gradle aapt aapt2 curl unzip coreutils file
+  pkg install -y openjdk-21 gradle aapt aapt2 curl unzip coreutils file gzip tar
   mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/licenses"
   local cmdline_zip="$TMPDIR/commandlinetools-linux-$SDK_REVISION.zip"
   if [[ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]]; then
