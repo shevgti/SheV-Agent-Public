@@ -56,53 +56,55 @@ internal class TermuxApkTransfer(private val context: Context) {
             return TermuxApkImportResult(error = "Не удалось открыть локальный канал передачи APK: " + (failure.message ?: "ошибка"))
         }
 
-        val serverTask = coroutineScope {
-            async(Dispatchers.IO) {
+        return coroutineScope {
+            val serverTask = async(Dispatchers.IO) {
                 receiveOneUpload(server, token, temporary, expectedSha256.lowercase())
             }
-        }
-        try {
-            val apkPath = "\$HOME/megaagent-builds/" + projectId + "/app-debug.apk"
-            val command = "curl -fsS --max-time 180 -H 'Expect:' -X POST --data-binary @\"" + apkPath +
-                "\" 'http://127.0.0.1:" + server.localPort + "/" + token + "'"
-            val transfer = TermuxBuildBridge.execute(
-                context,
-                TermuxBuildCommandPolicy.Command.Shell(command),
-                timeoutMs = TRANSFER_TIMEOUT_MS
-            )
-            if (!transfer.succeeded) {
-                return TermuxApkImportResult(error = transfer.hostError ?: transfer.stderr.ifBlank { transfer.stdout })
-            }
-            val received = withTimeout(TRANSFER_TIMEOUT_MS) { serverTask.await() }
-            if (received.error != null || received.sha256 == null) {
-                return TermuxApkImportResult(error = received.error ?: "APK не был принят.")
-            }
             try {
-                Files.move(
-                    temporary.toPath(), destination.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE
+                val apkPath = "\$HOME/megaagent-builds/" + projectId + "/app-debug.apk"
+                val command = "curl -fsS --max-time 180 -H 'Expect:' -X POST --data-binary @\"" + apkPath +
+                    "\" 'http://127.0.0.1:" + server.localPort + "/" + token + "'"
+                val transfer = TermuxBuildBridge.execute(
+                    context,
+                    TermuxBuildCommandPolicy.Command.Shell(command),
+                    timeoutMs = TRANSFER_TIMEOUT_MS
                 )
-            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
+                if (!transfer.succeeded) {
+                    return@coroutineScope TermuxApkImportResult(
+                        error = transfer.hostError ?: transfer.stderr.ifBlank { transfer.stdout }
+                    )
+                }
+                val received = withTimeout(TRANSFER_TIMEOUT_MS) { serverTask.await() }
+                if (received.error != null || received.sha256 == null) {
+                    return@coroutineScope TermuxApkImportResult(error = received.error ?: "APK не был принят.")
+                }
+                try {
+                    Files.move(
+                        temporary.toPath(), destination.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE
+                    )
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
 
-            val packageInfo = context.packageManager.getPackageArchiveInfo(destination.absolutePath, 0)
-            val packageName = packageInfo?.packageName
-            if (packageName.isNullOrBlank()) {
-                destination.delete()
-                return TermuxApkImportResult(error = "APK передан, но Android не смог прочитать package metadata.")
+                val packageInfo = context.packageManager.getPackageArchiveInfo(destination.absolutePath, 0)
+                val packageName = packageInfo?.packageName
+                if (packageName.isNullOrBlank()) {
+                    destination.delete()
+                    return@coroutineScope TermuxApkImportResult(error = "APK передан, но Android не смог прочитать package metadata.")
+                }
+                TermuxApkImportResult(destination, packageName, received.sha256)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                temporary.delete()
+                TermuxApkImportResult(error = "Не удалось получить APK: " + (failure.message ?: "ошибка"))
+            } finally {
+                runCatching { server.close() }
+                serverTask.cancel()
+                if (temporary.exists()) temporary.delete()
             }
-            return TermuxApkImportResult(destination, packageName, received.sha256)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            temporary.delete()
-            return TermuxApkImportResult(error = "Не удалось получить APK: " + (failure.message ?: "ошибка"))
-        } finally {
-            runCatching { server.close() }
-            serverTask.cancel()
-            if (temporary.exists()) temporary.delete()
         }
     }
 
@@ -151,7 +153,7 @@ internal class TermuxApkTransfer(private val context: Context) {
                 }
                 fileOutput.fd.sync()
             }
-            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+            val actualSha = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             if (actualSha != expectedSha256) {
                 temporary.delete()
                 writeResponse(socket.getOutputStream(), 422, "SHA-256 mismatch")
