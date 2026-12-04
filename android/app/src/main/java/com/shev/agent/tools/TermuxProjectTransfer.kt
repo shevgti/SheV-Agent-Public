@@ -115,11 +115,13 @@ internal class TermuxProjectTransfer(private val context: Context) {
         try {
             val zipPath = "\$HOME/.megaagent/tmp/" + projectId + ".zip"
             val targetPath = "\$HOME/megaagent-projects/" + projectId
+            val stagingPath = "\$HOME/megaagent-projects/" + projectId + ".staging"
             val command = "set -e; mkdir -p \"\$HOME/.megaagent/tmp\" \"\$HOME/megaagent-projects\"; " +
                 "curl -fsS --max-time 180 'http://127.0.0.1:" + port + "/" + token + "' -o \"" + zipPath + "\"; " +
-                "unzip -tq \"" + zipPath + "\" >/dev/null; rm -rf \"" + targetPath + "\"; " +
-                "mkdir -p \"" + targetPath + "\"; unzip -oq \"" + zipPath + "\" -d \"" + targetPath + "\"; " +
-                "rm -f \"" + zipPath + "\"; echo PROJECT_TRANSFER_OK"
+                "unzip -tq \"" + zipPath + "\" >/dev/null; rm -rf \"" + stagingPath + "\"; mkdir -p \"" + stagingPath + "\"; " +
+                "unzip -oq \"" + zipPath + "\" -d \"" + stagingPath + "\"; " +
+                "if [ -d \"" + targetPath + "\" ]; then mv \"" + targetPath + "\" \"" + targetPath + ".backup-$(date +%s)\"; fi; " +
+                "mv \"" + stagingPath + "\" \"" + targetPath + "\"; rm -f \"" + zipPath + "\"; echo PROJECT_TRANSFER_OK"
             val result = TermuxBuildBridge.execute(
                 context,
                 TermuxBuildCommandPolicy.Command.Shell(command),
