@@ -124,7 +124,10 @@ data class LocalModelUiState(
     val bonsaiProgress: Float? = null,
     val bonsaiStage: String? = null,
     val browserVisible: Boolean = false,
-    val galleryPickerRequestId: String? = null
+    val galleryPickerRequestId: String? = null,
+    val latestBuiltApkPath: String? = null,
+    val latestBuiltApkPackage: String? = null,
+    val latestBuiltApkSha256: String? = null
 )
 
 /** Owns the native runtime for the Activity lifetime, not a recyclable Compose list item. */
@@ -2835,11 +2838,15 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                             if (!imported.succeeded) {
                                                 AgentToolResult(false, output + "\nAPK собран, но не удалось вернуть его в MegaAgent: " + imported.error.orEmpty(), "APK_IMPORT_FAILED")
                                             } else {
+                                                mutableState.value = mutableState.value.copy(
+                                                    latestBuiltApkPath = imported.file?.absolutePath,
+                                                    latestBuiltApkPackage = imported.packageName,
+                                                    latestBuiltApkSha256 = imported.sha256
+                                                )
                                                 AgentToolResult(
                                                     true,
                                                     output + "\nAPK_READY=true\npackage=" + imported.packageName.orEmpty() +
-                                                        "\nsha256=" + imported.sha256.orEmpty() +
-                                                        "\nprivate_path=" + imported.file?.absolutePath.orEmpty(),
+                                                        "\nsha256=" + imported.sha256.orEmpty(),
                                                     null
                                                 )
                                             }
