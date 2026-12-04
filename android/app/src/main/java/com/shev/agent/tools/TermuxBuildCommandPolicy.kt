@@ -3,8 +3,9 @@ package com.shev.agent.tools
 /**
  * Closed command contract for the optional local Termux build host.
  *
- * Model output is never accepted as an executable path, shell fragment, Gradle task,
- * working directory, or environment variable.
+ * Build operations use a fixed executable and validated IDs. Full-shell operations
+ * intentionally accept model-generated shell text only when the user's Termux access
+ * switch is enabled and Android/Termux permissions are granted.
  */
 object TermuxBuildCommandPolicy {
     const val RUNNER_PATH = "~/.megaagent/bin/megaagent-build"
