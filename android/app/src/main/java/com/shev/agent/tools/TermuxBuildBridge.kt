@@ -78,7 +78,1547 @@ object TermuxBuildBridge {
             output.toByteArray()
         }
         val encoded = android.util.Base64.encodeToString(compressed, android.util.Base64.NO_WRAP)
-        val command = """set -e; mkdir -p "$HOME/.megaagent/bin"; runner="$HOME/.megaagent/bin/megaagent-build"; if [ -f "$runner" ]; then cp -p "$runner" "$runner.bak"; fi; printf '%s' '$encoded' | base64 -d | gzip -dc > "$runner.tmp"; chmod 700 "$runner.tmp"; mv "$runner.tmp" "$runner"; test -x "$runner"; echo RUNNER_INSTALLED"""
+        val command = """set -e; mkdir -p "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}HOME/.megaagent/bin"; runner="${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}HOME/.megaagent/bin/megaagent-build"; if [ -f "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}runner" ]; then cp -p "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}runner" "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}runner.bak"; fi; printf '%s' '$encoded' | base64 -d | gzip -dc > "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}runner.tmp"; chmod 700 "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}runner.tmp"; mv "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}runner.tmp" "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}runner"; test -x "${'
+        if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
+            return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
+        }
+        return execute(
+            context,
+            TermuxBuildCommandPolicy.Command.Shell(command),
+            timeoutMs = 60_000L
+        )
+    }
+
+    fun auditLog(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_AUDIT_LOG, "[]") ?: "[]"
+        val array = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val entry = array.getJSONObject(index)
+                val timestamp = java.time.Instant.ofEpochMilli(entry.optLong("time")).toString()
+                "$timestamp | exit=${entry.optInt("exit", -1)} | ${entry.optLong("durationMs")}ms | ${entry.optString("cwd")} | ${entry.optString("command")}"
+            }.getOrNull()
+        }.asReversed()
+    }
+
+    private fun recordAudit(context: Context, command: TermuxBuildCommandPolicy.Command, exitCode: Int, durationMs: Long) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = runCatching { org.json.JSONArray(prefs.getString(PREF_AUDIT_LOG, "[]")) }.getOrNull()
+            ?: org.json.JSONArray()
+        val newArray = org.json.JSONArray()
+        val start = (current.length() - MAX_AUDIT_ENTRIES + 1).coerceAtLeast(0)
+        for (index in start until current.length()) {
+            newArray.put(current.getJSONObject(index))
+        }
+        val rawCommand = when (command) {
+            TermuxBuildCommandPolicy.Command.Doctor -> "doctor"
+            TermuxBuildCommandPolicy.Command.Bootstrap -> "bootstrap"
+            is TermuxBuildCommandPolicy.Command.Build -> "build ${command.projectId}"
+            is TermuxBuildCommandPolicy.Command.Cancel -> "cancel ${command.buildId}"
+            is TermuxBuildCommandPolicy.Command.Shell -> command.command
+        }
+        val safeCommand = rawCommand
+            .replace(Regex("(?i)(authorization\\s*:\\s*bearer\\s+)[^\\s]+"), "$1[REDACTED]")
+            .replace(Regex("(?i)(token|password|passwd|secret|api[_-]?key)(\\s*[=:]\\s*)[^\\s]+"), "$1$2[REDACTED]")
+            .take(180)
+        val cwd = if (command is TermuxBuildCommandPolicy.Command.Shell) command.workingDirectory else "~/"
+        newArray.put(
+            org.json.JSONObject()
+                .put("time", System.currentTimeMillis())
+                .put("exit", exitCode)
+                .put("durationMs", durationMs.coerceAtLeast(0))
+                .put("cwd", cwd.take(100))
+                .put("command", safeCommand)
+        )
+        prefs.edit().putString(PREF_AUDIT_LOG, newArray.toString()).apply()
+    }
+
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
+
+    sealed interface Availability {
+        data object Ready : Availability
+        data object TermuxMissing : Availability
+        data object PermissionMissing : Availability
+    }
+
+    fun availability(context: Context): Availability {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+        }.isSuccess
+        if (!installed) return Availability.TermuxMissing
+        if (ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            return Availability.PermissionMissing
+        }
+        return Availability.Ready
+    }
+
+    suspend fun execute(
+        context: Context,
+        command: TermuxBuildCommandPolicy.Command,
+        timeoutMs: Long = 20 * 60 * 1000L
+    ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
+        when (availability(context)) {
+            Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
+            Availability.PermissionMissing -> return TermuxBuildResult(
+                -1, "", "", "Не выдано разрешение Android на запуск команд в Termux."
+            )
+            Availability.Ready -> Unit
+        }
+        val arguments = TermuxBuildCommandPolicy.arguments(command)
+            ?: return TermuxBuildResult(-1, "", "", "Недопустимый идентификатор проекта или сборки.")
+        val startedAt = System.currentTimeMillis()
+        var auditExitCode = -1
+        val callbackId = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<TermuxBuildResult>()
+        pending[callbackId] = deferred
+        val callbackIntent = Intent(context, TermuxBuildResultReceiver::class.java)
+            .putExtra(CALLBACK_ID, callbackId)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestIds.incrementAndGet(),
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
+        )
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_SERVICE)
+            putExtra(EXTRA_COMMAND_PATH, TermuxBuildCommandPolicy.executablePath(command))
+            putExtra(EXTRA_ARGUMENTS, arguments)
+            putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
+            putExtra(EXTRA_BACKGROUND, true)
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_PENDING_INTENT, pendingIntent)
+        }
+        try {
+            context.startService(intent)
+            val result = withTimeout(timeoutMs) { deferred.await() }
+            auditExitCode = result.exitCode
+            return result
+        } catch (failure: SecurityException) {
+            return TermuxBuildResult(-1, "", "", "Termux отклонил запуск. Проверьте RUN_COMMAND и allow-external-apps.")
+        } finally {
+            pending.remove(callbackId)
+            pendingIntent.cancel()
+            runCatching { recordAudit(context, command, auditExitCode, System.currentTimeMillis() - startedAt) }
+        }
+    }
+
+    internal fun deliver(intent: Intent?) {
+        val callbackId = intent?.getStringExtra(CALLBACK_ID) ?: return
+        val bundle = intent.getBundleExtra(EXTRA_PLUGIN_RESULT_BUNDLE)
+        val result = if (bundle == null) {
+            TermuxBuildResult(-1, "", "", "Termux вернул пустой результат выполнения.")
+        } else {
+            val hostErr = bundle.getInt(RESULT_ERR, 0)
+            val hostMessage = bundle.getString(RESULT_ERRMSG).orEmpty().take(OUTPUT_LIMIT)
+            TermuxBuildResult(
+                exitCode = bundle.getInt(RESULT_EXIT_CODE, -1),
+                stdout = bundle.getString(RESULT_STDOUT).orEmpty().take(OUTPUT_LIMIT),
+                stderr = bundle.getString(RESULT_STDERR).orEmpty().take(OUTPUT_LIMIT),
+                hostError = if (hostErr != 0 || hostMessage.isNotBlank()) {
+                    hostMessage.ifBlank { "Ошибка Termux host: $hostErr" }
+                } else null
+            )
+        }
+        pending.remove(callbackId)?.complete(result)
+    }
+}
+
+class TermuxBuildResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        TermuxBuildBridge.deliver(intent)
+    }
+}
+}runner"; echo RUNNER_INSTALLED"""
         if (command.length > TermuxBuildCommandPolicy.MAX_SHELL_COMMAND_LENGTH) {
             return TermuxBuildResult(-1, "", "", "Скрипт локального сборщика превышает лимит безопасной передачи.")
         }
