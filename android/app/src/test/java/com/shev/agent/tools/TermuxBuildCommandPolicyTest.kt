@@ -42,7 +42,7 @@ class TermuxBuildCommandPolicyTest {
     @Test fun fullShellRejectsEmptyOversizedAndNulCommands() {
         assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell(" ")))
         assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell("x".repeat(16_001))))
-        assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell("echo\\u0000bad")))
+        assertNull(TermuxBuildCommandPolicy.arguments(TermuxBuildCommandPolicy.Command.Shell(String(charArrayOf('e', 'c', 'h', 'o', 0.toChar(), 'b', 'a', 'd')))))
     }
 
     @Test fun shellWorkingDirectoryIsBoundedAndNonEmpty() {
