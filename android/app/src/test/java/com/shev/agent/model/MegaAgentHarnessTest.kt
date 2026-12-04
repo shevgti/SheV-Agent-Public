@@ -23,9 +23,14 @@ class MegaAgentHarnessTest {
     @Test
     fun defaultModelCallBudgetIsBounded() {
         val limits = MegaAgentHarness.Limits()
-        assertEquals(Int.MAX_VALUE, limits.maxModelCalls)
-        assertEquals(Int.MAX_VALUE, limits.maxToolSteps)
+        assertEquals(96, limits.maxModelCalls)
+        assertEquals(64, limits.maxToolSteps)
         assertEquals(512, limits.maxTokensPerCall)
+        assertEquals(15 * 60 * 1_000L, limits.maxRunDurationMillis)
+        assertEquals(4, limits.maxConsecutiveFailures)
+        assertEquals(32_768, limits.maxRequestChars)
+        assertEquals(24_000, limits.maxContextChars)
+        assertEquals(8_000, limits.maxToolOutputChars)
     }
 
     private val searchTool = AgentToolDescriptor(
@@ -34,7 +39,10 @@ class MegaAgentHarnessTest {
         description = "Ищет публичную веб-выдачу",
         capabilities = setOf(AgentCapability.READ_REMOTE_DATA),
         inputSchema = ToolInputSchema(
-            listOf(ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 80))
+            listOf(
+                ToolInputField("query", ToolInputType.STRING, required = true, maxLength = 80),
+                ToolInputField("scope", ToolInputType.STRING, required = false, maxLength = 20)
+            )
         )
     )
 
@@ -121,6 +129,29 @@ class MegaAgentHarnessTest {
         assertTrue(report.observations.any { "DUPLICATE_CALL_BLOCKED" in it })
     }
 
+    @Test
+    fun blocksSemanticallyIdenticalToolCallsWithDifferentJsonFormatting() {
+        var executed = 0
+        var calls = 0
+        val model = BonsaiHarnessModel { _, _ ->
+            calls++
+            when (calls) {
+                1 -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"same","scope":"web"}}"""
+                2 -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input": { "scope" : "web", "query" : "same" }}"""
+                else -> """{"action":"final","answer":"Повтор остановлен."}"""
+            }
+        }
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(model, listOf(searchTool), executeTool = {
+                executed++
+                AgentToolExecutionResult(AgentToolExecutionStatus.COMPLETED, AgentToolResult(true, "ok"))
+            }).run("Найди информацию в интернете.")
+        }
+
+        assertEquals(1, executed)
+        assertEquals(1, report.toolCalls)
+        assertTrue(report.observations.any { "DUPLICATE_CALL_BLOCKED" in it })
+    }
     @Test
     fun cannotClaimDeviceActionWhenNoToolIsAvailable() {
         val report = kotlinx.coroutines.runBlocking {
