@@ -48,7 +48,7 @@ class GeneratedProjectBuildPolicyTest {
     @Test fun rejectsOversizedFilesAndProjects() {
         val tooLarge = valid + ("app/src/main/java/example/Big.kt" to "x".repeat(GeneratedProjectBuildPolicy.MAX_FILE_BYTES + 1))
         assertEquals("FILE_TOO_LARGE", GeneratedProjectBuildPolicy.validate("demo", tooLarge).reason)
-        val many = valid + (1..9).associate { "app/src/main/java/example/File$it.kt" to "x".repeat(900_000) }
+        val many = valid + (1..10).associate { "app/src/main/java/example/File$it.kt" to "x".repeat(900_000) }
         assertEquals("PROJECT_TOO_LARGE", GeneratedProjectBuildPolicy.validate("demo", many).reason)
     }
 }
