@@ -50,6 +50,17 @@ object TermuxBuildBridge {
     private const val CALLBACK_ID = "megaagent.termux.callback_id"
     private const val OUTPUT_LIMIT = 24_000
     private val requestIds = AtomicInteger(40_000)
+    private const val PREFS = "megaagent_termux"
+    private const val PREF_FULL_ACCESS = "full_access_enabled"
+
+    fun isFullAccessEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_FULL_ACCESS, true)
+
+    fun setFullAccessEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(PREF_FULL_ACCESS, enabled)
+            .apply()
+    }
     private val pending = ConcurrentHashMap<String, CompletableDeferred<TermuxBuildResult>>()
 
     sealed interface Availability {
@@ -74,6 +85,9 @@ object TermuxBuildBridge {
         command: TermuxBuildCommandPolicy.Command,
         timeoutMs: Long = 20 * 60 * 1000L
     ): TermuxBuildResult {
+        if (command is TermuxBuildCommandPolicy.Command.Shell && !isFullAccessEnabled(context)) {
+            return TermuxBuildResult(-1, "", "", "Полный доступ к Termux отключён в настройках MegaAgent.")
+        }
         when (availability(context)) {
             Availability.TermuxMissing -> return TermuxBuildResult(-1, "", "", "Termux не установлен.")
             Availability.PermissionMissing -> return TermuxBuildResult(
