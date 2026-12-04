@@ -84,7 +84,7 @@ class MegaAgentHarnessTest {
         var executed = 0
         val model = BonsaiHarnessModel { prompt, _ ->
             if ("Наблюдения host-инструментов:" in prompt) "Инструмент не разрешён; ничего не выполнялось."
-            else if ("Наблюдения host-инструментов:" in prompt) {
+            else if ("Фактические результаты:" in prompt) {
                 """{"action":"final","answer":"Инструмент не разрешён."}"""
             } else {
                 """{"action":"tool","tool_id":"device.erase_everything","capability":"DELETE_OR_OVERWRITE_DATA","input":{}}"""
@@ -158,12 +158,12 @@ class MegaAgentHarnessTest {
         var modelCalls = 0
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
-                BonsaiHarnessModel { prompt, _ ->
+                BonsaiHarnessModel { _, _ ->
                     modelCalls++
-                    if ("Фактические результаты:" in prompt) {
-                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"second search"}}"""
-                    } else {
-                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"first search"}}"""
+                    when (modelCalls) {
+                        1 -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"first search"}}"""
+                        2 -> """{"action":"final","answer":"Первый поиск завершён."}"""
+                        else -> """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"second search"}}"""
                     }
                 },
                 listOf(searchTool),
