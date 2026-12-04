@@ -654,13 +654,10 @@ shell
             MegaAgentHarness(
                 model = BonsaiHarnessModel { prompt, _ ->
                     modelCalls++
-                    when {
-                        "Наблюдения host-инструментов:" in prompt ->
-                            """{"action":"final","answer":"Проверка цикла завершена."}"""
-                        modelCalls <= 17 ->
-                            """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"unique-query-$modelCalls"}}"""
-                        else ->
-                            """{"action":"final","answer":"Все 17 действий завершены."}"""
+                    if (modelCalls <= 17) {
+                        """{"action":"tool","tool_id":"agent.web_search","capability":"READ_REMOTE_DATA","input":{"query":"unique-query-$modelCalls"}}"""
+                    } else {
+                        """{"action":"final","answer":"Все 17 действий завершены."}"""
                     }
                 },
                 tools = listOf(searchTool),
