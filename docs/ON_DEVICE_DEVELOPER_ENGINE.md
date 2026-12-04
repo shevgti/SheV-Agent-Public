@@ -2,13 +2,13 @@
 
 ## Product requirement
 
-MegaAgent must create a complete Android project, build it on the phone without a PC or mandatory cloud runner, verify the resulting APK, and attach the APK to the conversation. GitHub Actions remains an optional fallback, not the default execution path.
+MegaAgent must create a complete Android project, build it on the phone without a PC or mandatory cloud runner, verify the resulting APK, and present it in the chat with Share and Install actions. GitHub Actions remains an optional fallback, not the default execution path.
 
 ## Target device
 
 - Android 11+ / ARM64 (first target: POCO F8 Ultra, Android 17).
 - Existing F-Droid Termux installation may be used as the first local toolchain host.
-- No root, no Android reset, no user-entered shell commands.
+- No root or Android reset. Normal operation requires no user-entered shell commands; first activation still requires a one-time Termux `allow-external-apps=true` property change, which is not automated yet.
 - Setup must be initiated and guided from MegaAgent; Android/Termux system permission prompts remain under user control.
 
 ## Architecture
@@ -17,10 +17,10 @@ MegaAgent must create a complete Android project, build it on the phone without 
 2. **Build request policy** — build operations accept only a validated project ID and fixed runner operations. A separate, user-controlled Full Termux Access switch exposes a general Bash tool for users who explicitly want broad automation. The model may provide shell text only while that switch is enabled; executable paths remain fixed, working directories and command size are bounded, and the tool always runs as the Termux app user.
 3. **Local toolchain host** — the bundled Termux runner bootstraps OpenJDK 21, Gradle, Android SDK API 37 / Build Tools 37.0.0, Termux Java wrappers for D8/R8 and apksigner, plus native ARM64 AAPT/AAPT2/AIDL/zipalign. Android command-line tools revision 9123335 and the native build-tools release archive are SHA-256 checked before installation. Existing SDK binaries and Gradle configuration are backed up before replacement.
 4. **Termux bridge** — MegaAgent communicates with Termux RUN_COMMAND using an explicit component and a one-shot result PendingIntent. Build operations use the fixed audited runner. When Full Termux Access is enabled, a separate suspending Bash tool can execute commands as the Termux user; it does not expose a caller-controlled executable path.
-5. **Project transfer** — transfer must avoid Android intent-size limits. Prefer a short-lived authenticated loopback transfer or a user-selected SAF workspace with explicit access. Never put source code or tokens in command-line arguments.
-6. **Build approval** — before executing Gradle, show the project name, file list, build configuration, network/dependency behavior, and requested permissions. Gradle build scripts execute code and must be treated as untrusted. No build starts on a model-generated plan alone.
+5. **Project transfer** — transfer must avoid Android intent-size limits. Prefer a short-lived authenticated loopback transfer or a user-selected SAF workspace with explicit access. Never put source code or long-lived credentials in command-line arguments. The one-time loopback transfer token is random, short-lived, and scoped to a single local transfer.
+6. **Build approval** — Full Termux Access is currently a global user-controlled grant; a separate per-project build review/approval UI is still pending. Gradle build scripts execute code as the Termux user and must be treated as untrusted. The agent should only build a project when the user explicitly requested that build.
 7. **Verification** — require exactly one non-empty APK, verify APK signature, package metadata, ABI metadata where relevant, and SHA-256. A successful Gradle exit code alone is not success.
-8. **Delivery** — copy the verified APK into app-owned storage and attach it through the normal conversation attachment path. Do not claim delivery until the attachment exists and can be opened.
+8. **Delivery** — copy the verified APK into app-owned storage and show an artifact card in chat with Share and Install actions. Do not claim delivery until the artifact exists and can be opened.
 9. **Fallback** — if the local toolchain is missing or incompatible, explain the blocker and offer the existing private GitHub Actions builder as an explicit fallback. Never silently upload user source to GitHub.
 
 ## Security constraints
@@ -44,8 +44,8 @@ The runner expects projects at `~/megaagent-projects/<project-id>` and writes ve
 - [ ] Implement the narrow RUN_COMMAND bridge and one-shot result receiver.
 - [x] Add a fixed Termux runner with pinned SDK/tool downloads, SHA-256 verification, native ARM64 build-tools installation, backups, diagnostics, and Gradle build/signature checks (device execution still pending).
 - [x] Implement bounded project export/transfer over authenticated loopback and APK return with SHA-256 comparison.
-- [ ] Implement build approval UI and cancellation.
-- [ ] Implement APK verification, import, and chat attachment.
+- [ ] Implement per-project build review/approval UI and connect the runner's cancellation operation to chat controls.
+- [x] Implement APK signature verification in Termux, SHA-256 comparison on import, package metadata parsing, and chat Share/Install actions (device validation pending).
 - [ ] Add end-to-end tests for success, failure, timeout, cancellation, missing Termux, and malformed APK.
 - [ ] Validate on the POCO F8 Ultra. CI alone is not device validation.
 
