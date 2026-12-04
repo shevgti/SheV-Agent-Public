@@ -1,19 +1,20 @@
 package com.shev.agent.model
 
 /**
- * Browser operations that can alter remote state or submit user data.
- * Navigation and observation stay read-only; every operation in this set
- * requires a fresh, one-action confirmation from the host UI.
+ * Only observation/navigation operations are safe without a host confirmation.
+ * Unknown or newly-added browser operations fail closed until explicitly classified.
  */
 object BrowserActionApprovalPolicy {
-    private val confirmationRequired = setOf(
-        "browser_click",
-        "browser_type_text",
-        "browser_select_option",
-        "browser_press_keys",
-        "browser_long_press"
+    private val readOnlyOperations = setOf(
+        "browser_observe",
+        "browser_navigate",
+        "browser_scroll",
+        "browser_go_back",
+        "browser_go_forward",
+        "browser_reload",
+        "browser_scroll_into_view"
     )
 
     fun requiresConfirmation(toolName: String): Boolean =
-        toolName in confirmationRequired
+        toolName !in readOnlyOperations
 }
