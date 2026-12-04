@@ -2270,6 +2270,19 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             )
             register(
                 AgentToolDescriptor(
+                    id = "agent.termux_build",
+                    title = "Собрать APK локально в Termux",
+                    description = "Проверяет локальный Android toolchain, передаёт проверенный проект из приватной песочницы MegaAgent в Termux и запускает локальную Gradle-сборку с проверкой подписи и метаданных APK. Проект должен находиться в sandbox/projects/<projectId>.",
+                    capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
+                    inputSchema = ToolInputSchema(
+                        listOf(
+                            ToolInputField("projectId", ToolInputType.STRING, required = true, maxLength = 48)
+                        )
+                    )
+                )
+            )
+            register(
+                AgentToolDescriptor(
                     id = "agent.termux_setup",
                     title = "Настройка локального сборщика Termux",
                     description = "Устанавливает фиксированный сборочный runner, проверяет среду или загружает локальный ARM64 Android SDK/JDK/Gradle toolchain. Bootstrap скачивает Android SDK и проверяемые native ARM64 build-tools; запускать только по запросу пользователя.",
@@ -2775,6 +2788,52 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 }
             ),
             suspendingHandlers = mapOf(
+                "agent.termux_build" to SuspendingAgentTool { input ->
+                    val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
+                    val projectId = payload?.get("projectId")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val app = getApplication<Application>()
+                    if (!com.shev.agent.tools.TermuxBuildBridge.isFullAccessEnabled(app)) {
+                        AgentToolResult(false, "Полный доступ к Termux выключен в настройках MegaAgent.", "TERMUX_ACCESS_DISABLED")
+                    } else if (com.shev.agent.tools.TermuxBuildBridge.availability(app) != com.shev.agent.tools.TermuxBuildBridge.Availability.Ready) {
+                        AgentToolResult(false, "Termux недоступен или MegaAgent не получил разрешение Android RUN_COMMAND.", "TERMUX_NOT_READY")
+                    } else if (!com.shev.agent.tools.TermuxBuildCommandPolicy.isValidProjectId(projectId)) {
+                        AgentToolResult(false, "Недопустимый ID проекта.", "INVALID_PROJECT_ID")
+                    } else {
+                        try {
+                            val doctor = com.shev.agent.tools.TermuxBuildBridge.execute(
+                                app,
+                                com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Doctor,
+                                timeoutMs = 120_000L
+                            )
+                            if (!doctor.succeeded) {
+                                AgentToolResult(false, "Локальный сборщик не готов. Сначала выполни agent.termux_setup с action=bootstrap.\n" + (doctor.stderr.ifBlank { doctor.stdout.ifBlank { doctor.hostError.orEmpty() } }), "TERMUX_TOOLCHAIN_NOT_READY")
+                            } else {
+                                val transfer = com.shev.agent.tools.TermuxProjectTransfer(app).transfer(projectId)
+                                if (!transfer.succeeded) {
+                                    AgentToolResult(false, transfer.hostError ?: transfer.stderr.ifBlank { transfer.stdout }, "TERMUX_PROJECT_TRANSFER_FAILED")
+                                } else {
+                                    val build = com.shev.agent.tools.TermuxBuildBridge.execute(
+                                        app,
+                                        com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Build(projectId),
+                                        timeoutMs = 20 * 60 * 1000L
+                                    )
+                                    val output = buildString {
+                                        append("project_transfer=verified")
+                                        append("\nexitCode=").append(build.exitCode)
+                                        if (build.hostError != null) append("\nTermux error: ").append(build.hostError)
+                                        if (build.stdout.isNotBlank()) append("\nSTDOUT:\n").append(build.stdout)
+                                        if (build.stderr.isNotBlank()) append("\nSTDERR:\n").append(build.stderr)
+                                    }
+                                    AgentToolResult(build.succeeded, output, if (build.succeeded) null else "TERMUX_BUILD_FAILED")
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            AgentToolResult(false, failure.message ?: "Локальная сборка APK не выполнена.", "TERMUX_BUILD_FAILED")
+                        }
+                    }
+                },
                 "agent.termux_setup" to SuspendingAgentTool { input ->
                     val payload = runCatching { JsonParser.parseString(input).asJsonObject }.getOrNull()
                     val action = payload?.get("action")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
