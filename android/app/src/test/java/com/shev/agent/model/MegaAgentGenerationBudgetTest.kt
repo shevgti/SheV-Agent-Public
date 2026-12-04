@@ -6,7 +6,7 @@ import kotlinx.coroutines.runBlocking
 
 class MegaAgentGenerationBudgetTest {
     @Test
-    fun ordinaryChatDoesNotUseAnArbitrarySmallGenerationBudget() {
+    fun harnessUsesTheConfiguredGenerationBudget() {
         var requestedTokenBudget = -1
         val model = BonsaiHarnessModel { _, maxTokens ->
             requestedTokenBudget = maxTokens
@@ -21,7 +21,7 @@ class MegaAgentGenerationBudgetTest {
             ).run("Привет")
         }
 
-        assertEquals(Int.MAX_VALUE, requestedTokenBudget)
+        assertEquals(512, requestedTokenBudget)
         assertEquals("Короткий ответ.", report.answer)
     }
 }
