@@ -106,7 +106,7 @@ internal class TermuxProjectTransfer(private val context: Context) {
     private suspend fun serveArchiveToTermux(projectId: String, archive: File): TermuxBuildResult = coroutineScope {
         val token = UUID.randomUUID().toString().replace("-", "")
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).apply {
-            soTimeout = TRANSFER_TIMEOUT_MS
+            soTimeout = TRANSFER_TIMEOUT_MS.toInt()
         }
         val port = server.localPort
         val serverTask = async(Dispatchers.IO) {
@@ -141,7 +141,7 @@ internal class TermuxProjectTransfer(private val context: Context) {
 
     private fun serveSingleDownload(server: ServerSocket, archive: File, token: String) {
         server.accept().use { socket ->
-            socket.soTimeout = TRANSFER_TIMEOUT_MS
+            socket.soTimeout = TRANSFER_TIMEOUT_MS.toInt()
             val input = socket.getInputStream()
             val requestLine = readHttpLine(input)
             var headerBytes = 0
