@@ -5,6 +5,11 @@ package com.shev.agent.model
  * Unknown or newly-added browser operations fail closed until explicitly classified.
  */
 object BrowserActionApprovalPolicy {
+    const val MAX_APPROVAL_ARGUMENTS_CHARS = 2_000
+
+    fun canShowCompleteApprovalDetails(argumentsJson: String): Boolean =
+        argumentsJson.length <= MAX_APPROVAL_ARGUMENTS_CHARS
+
     private val readOnlyOperations = setOf(
         "browser_observe",
         "browser_navigate",
