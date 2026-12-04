@@ -114,8 +114,8 @@ object TermuxBuildBridge {
             putExtra(EXTRA_ARGUMENTS, arguments)
             putExtra(EXTRA_WORKDIR, TermuxBuildCommandPolicy.workingDirectory(command))
             putExtra(EXTRA_BACKGROUND, true)
-            putExtra(EXTRA_COMMAND_LABEL, "MegaAgent Android build")
-            putExtra(EXTRA_COMMAND_DESCRIPTION, "Выполняется фиксированная команда локального сборщика MegaAgent.")
+            putExtra(EXTRA_COMMAND_LABEL, if (command is TermuxBuildCommandPolicy.Command.Shell) "MegaAgent full Termux shell" else "MegaAgent Android build")
+            putExtra(EXTRA_COMMAND_DESCRIPTION, if (command is TermuxBuildCommandPolicy.Command.Shell) "Выполняется команда Bash с включённым полным доступом Termux." else "Выполняется фиксированная команда локального сборщика MegaAgent.")
             putExtra(EXTRA_PENDING_INTENT, pendingIntent)
         }
         try {
