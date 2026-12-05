@@ -115,6 +115,7 @@ internal class MegaAgentHarness(
         var modelCalls = 0
         var toolCalls = 0
         var malformedRepairUsed = false
+        var androidBuildActionRetries = 0
         var nextPrompt = initialPrompt(boundedRequest, context, skills, catalog)
         var lastModelText = ""
 
@@ -165,6 +166,14 @@ internal class MegaAgentHarness(
                         onProgress = onProgress
                     )
                 }
+                if (isAndroidBuildIntent(boundedRequest) && !hasVerifiedAndroidApk(observations) &&
+                    androidBuildActionRetries < MAX_ANDROID_BUILD_ACTION_RETRIES) {
+                    androidBuildActionRetries++
+                    nextPrompt = androidBuildRequiredActionPrompt(
+                        boundedRequest, catalog, observations, lastModelText
+                    )
+                    continue
+                }
                 if (!malformedRepairUsed && requiresToolEvidence(boundedRequest)) {
                     malformedRepairUsed = true
                     nextPrompt = repairPrompt(lastModelText, catalog)
@@ -185,6 +194,24 @@ internal class MegaAgentHarness(
 
             when (decision) {
                 is Decision.Final -> {
+                    if (isAndroidBuildIntent(boundedRequest) && !hasVerifiedAndroidApk(observations)) {
+                        if (androidBuildActionRetries < MAX_ANDROID_BUILD_ACTION_RETRIES) {
+                            androidBuildActionRetries++
+                            nextPrompt = androidBuildRequiredActionPrompt(
+                                boundedRequest, catalog, observations, decision.answer
+                            )
+                            continue
+                        }
+                        return finalizeFromEvidence(
+                            request = boundedRequest,
+                            observations = observations,
+                            modelCalls = modelCalls,
+                            toolCalls = toolCalls,
+                            blockedReason = "APK не подтверждён: локальный инструмент agent.termux_build не вернул одновременно APK_READY=true и APK_DOWNLOAD_PATH.",
+                            candidateAnswer = decision.answer,
+                            onProgress = onProgress
+                        )
+                    }
                     if (observations.isEmpty() && !requiresToolEvidence(boundedRequest)) {
                         return Report(decision.answer, Phase.COMPLETED, modelCalls, toolCalls, emptyList())
                     }
@@ -704,6 +731,37 @@ internal class MegaAgentHarness(
         "скомпилируй приложение", "android app", "android application",
         "android project", "gradle assemble"
     ).any { it in text }
+
+    private fun hasVerifiedAndroidApk(observations: List<Observation>): Boolean =
+        observations.any { observation ->
+            observation.toolId == "agent.termux_build" &&
+                observation.success &&
+                "APK_READY=true" in observation.output &&
+                "APK_DOWNLOAD_PATH=" in observation.output
+        }
+
+    private fun androidBuildRequiredActionPrompt(
+        request: String,
+        catalog: String,
+        observations: List<Observation>,
+        previousAnswer: String
+    ): String = buildString {
+        append("Ты — MegaAgent, выполняющий локальную сборку Android-приложения на телефоне. ")
+        append("Предыдущий обычный ответ не выполнил задачу. Не отвечай action=final и не утверждай, что приступил или завершил работу. ")
+        append("Продолжай через реальные инструменты из каталога. ")
+        append("Сначала проверь Termux через agent.termux_setup с input {\\"action\\":\\"doctor\\"}; если toolchain отсутствует, вызови bootstrap. ")
+        append("Создай все UTF-8 файлы проекта в agent.sandbox внутри projects/<projectId>/, затем вызови agent.termux_build с этим projectId. ")
+        append("Задача считается выполненной только после успешного результата agent.termux_build, содержащего APK_READY=true и APK_DOWNLOAD_PATH=. ")
+        append("Верни ровно JSON вызова инструмента: {\\"action\\":\\"tool\\",\\"tool_id\\":\\"id\\",\\"capability\\":\\"ENUM\\",\\"input\\":{}}. ")
+        append("\\nЗадача: ").append(request)
+        append("\\nПредыдущий ответ (не доказательство выполнения): ").append(previousAnswer.take(1_000))
+        append("\\nКаталог инструментов:\\n").append(catalog)
+        append("\\nФактические наблюдения:\\n").append(observations.joinToString("\\n") { it.render() })
+    }
+
+    private companion object {
+        const val MAX_ANDROID_BUILD_ACTION_RETRIES = 4
+    }
 
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
