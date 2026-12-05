@@ -753,10 +753,10 @@ internal class MegaAgentHarness(
         append("Создай все UTF-8 файлы проекта в agent.sandbox внутри projects/<projectId>/, затем вызови agent.termux_build с этим projectId. ")
         append("Задача считается выполненной только после успешного результата agent.termux_build, содержащего APK_READY=true и APK_DOWNLOAD_PATH=. ")
         append("Верни ровно JSON вызова инструмента: {\\"action\\":\\"tool\\",\\"tool_id\\":\\"id\\",\\"capability\\":\\"ENUM\\",\\"input\\":{}}. ")
-        append("\\nЗадача: ").append(request)
-        append("\\nПредыдущий ответ (не доказательство выполнения): ").append(previousAnswer.take(1_000))
-        append("\\nКаталог инструментов:\\n").append(catalog)
-        append("\\nФактические наблюдения:\\n").append(observations.joinToString("\\n") { it.render() })
+        append("\nЗадача: ").append(request)
+        append("\nПредыдущий ответ (не доказательство выполнения): ").append(previousAnswer.take(1_000))
+        append("\nКаталог инструментов:\n").append(catalog)
+        append("\nФактические наблюдения:\n").append(observations.joinToString("\n") { it.render() })
     }
 
     private companion object {
