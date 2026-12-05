@@ -21,6 +21,26 @@ import org.junit.Test
 
 class MegaAgentHarnessTest {
     @Test
+    fun androidBuildRequestsUseAContextAwareLargerGenerationBudget() {
+        var observedBudget = 0
+        val model = object : BonsaiHarnessModel {
+            override val contextSize: Int = 2_048
+            override fun generate(prompt: String, maxTokens: Int): String {
+                observedBudget = maxTokens
+                return """{"action":"final","answer":"Проект подготовлю и соберу локально."}"""
+            }
+        }
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(model, emptyList(), executeTool = {
+                error("No tools are registered in this token-budget test")
+            }).run("Создай APK приложение для Android.")
+        }
+
+        assertEquals(1_024, observedBudget)
+        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
+    }
+
+    @Test
     fun defaultModelCallBudgetIsBounded() {
         val limits = MegaAgentHarness.Limits()
         assertEquals(96, limits.maxModelCalls)
