@@ -135,7 +135,11 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     private val store = ModelStore(application.applicationContext)
     private val bonsaiInstaller = BonsaiInstallManager(application.applicationContext)
     private var bonsaiInstallJob: Job? = null
-    private var bonsaiBackend: BonsaiNativeBackend? = null
+    private var bonsaiBackend: BonsaiNativeBackend?
+        get() = BonsaiRuntimeOwner.current()
+        set(value) {
+            if (value == null) BonsaiRuntimeOwner.release() else BonsaiRuntimeOwner.publish(value)
+        }
     private val database = SheVAgentDatabaseProvider.get(application.applicationContext)
     private val dao = database.agentDao()
     private val skillLibrary = AgentSkillLibrary(dao)
@@ -765,7 +769,6 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 setBonsaiAsPrimary()
                 try {
                     val backend = loadAndVerifyBonsai()
-                    bonsaiBackend?.close()
                     bonsaiBackend = backend
                     mutableState.update {
                         it.copy(
@@ -819,42 +822,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun loadAndVerifyBonsai(): BonsaiNativeBackend {
-        val activityManager = getApplication<Application>()
-            .getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        val memoryInfo = android.app.ActivityManager.MemoryInfo()
-        activityManager.getMemoryInfo(memoryInfo)
-        val candidates = BonsaiMemoryPolicy.contextCandidates(
-            availableBytes = memoryInfo.availMem,
-            lowMemory = memoryInfo.lowMemory
-        )
-        check(candidates.isNotEmpty()) {
-            "Для запуска Bonsai нужно не менее 2,5 ГБ свободной оперативной памяти. " +
-                "Сейчас доступно ${"%.1f".format(java.util.Locale.US, memoryInfo.availMem / (1024.0 * 1024.0 * 1024.0))} ГБ."
-        }
-        var lastFailure: Exception? = null
-        for (contextSize in candidates) {
-            try {
-                val backend = BonsaiNativeBackend.load(
-                    bonsaiInstaller.installedRuntimeLibDirectory(),
-                    bonsaiInstaller.installedModelFile(),
-                    contextSize = contextSize
-                )
-                try {
-                    val smoke = backend.generate("Ответь одним словом: готов", 12)
-                    check(smoke.isNotBlank()) { "Bonsai не прошла короткий тест генерации при контексте $contextSize." }
-                    return backend
-                } catch (failure: Exception) {
-                    backend.close()
-                    throw failure
-                }
-            } catch (failure: Exception) {
-                lastFailure?.let(failure::addSuppressed)
-                lastFailure = failure
-            }
-        }
-        throw IllegalStateException("Не удалось запустить Bonsai даже с уменьшенным контекстом.", lastFailure)
-    }
+    private fun loadAndVerifyBonsai(): BonsaiNativeBackend =
+        BonsaiRuntimeOwner.loadIfNeeded(getApplication(), bonsaiInstaller)
 
     private fun startBonsaiForegroundService() {
         runCatching { BonsaiRuntimeForegroundService.start(getApplication()) }
@@ -867,7 +836,20 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun launchBonsai() {
-        if (bonsaiBackend != null || mutableState.value.busy) return
+        val existingBackend = bonsaiBackend
+        if (existingBackend != null) {
+            mutableState.update {
+                it.copy(
+                    bonsaiModelInstalled = true,
+                    bonsaiRuntimeInstalled = true,
+                    bonsaiReady = true,
+                    bonsaiStage = existingBackend.accelerationStatus,
+                    busy = false
+                )
+            }
+            return
+        }
+        if (mutableState.value.busy) return
         // Start while the activity is visible so Android can promote the process before
         // the memory-heavy native model load begins.
         BonsaiRuntimeForegroundService.start(getApplication())
@@ -878,7 +860,6 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     "Сначала скачай и проверь файлы Bonsai."
                 }
                 val backend = loadAndVerifyBonsai()
-                bonsaiBackend?.close()
                 bonsaiBackend = backend
                 setBonsaiAsPrimary()
                 mutableState.update {
@@ -1116,8 +1097,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 val active = runtime
                 runtime = null
                 if (active != null) active.close()
-                store.deleteModel()
                 BonsaiRuntimeForegroundService.stop(getApplication())
+                store.deleteModel()
                 mutableState.update { it.copy(verified = false, ready = false, busy = false, progress = null, backendName = null) }
             } catch (failure: Exception) {
                 mutableState.update { it.copy(busy = false, error = failure.message ?: "Не удалось удалить модель.") }
@@ -3369,8 +3350,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     override fun onCleared() {
-        bonsaiBackend?.close()
-        bonsaiBackend = null
+        // BonsaiNativeBackend is owned by BonsaiRuntimeForegroundService and deliberately
+        // survives Activity/ViewModel recreation. Only the separate ADK runtime is closed here.
         val active = runtime
         runtime = null
         toolExecutor = null
