@@ -881,6 +881,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             } catch (failure: Exception) {
+                runCatching { BonsaiRuntimeForegroundService.stop(getApplication()) }
                 mutableState.update {
                     it.copy(
                         bonsaiReady = false,
@@ -1099,6 +1100,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 runtime = null
                 if (active != null) active.close()
                 store.deleteModel()
+                BonsaiRuntimeForegroundService.stop(getApplication())
                 mutableState.update { it.copy(verified = false, ready = false, busy = false, progress = null, backendName = null) }
             } catch (failure: Exception) {
                 mutableState.update { it.copy(busy = false, error = failure.message ?: "Не удалось удалить модель.") }
