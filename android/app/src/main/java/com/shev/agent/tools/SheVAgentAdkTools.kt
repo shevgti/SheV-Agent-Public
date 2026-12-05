@@ -418,8 +418,8 @@ class SheVAgentAdkTools(
     )
     fun sandboxFileOperation(
         @Param("Operation: pwd, list, read_file, write_file or replace_file.") command: String,
-        @Param("Relative path inside the private sandbox; use an empty path only for pwd or root list.") path: String,
-        @Param("UTF-8 file content for write_file or replace_file; otherwise an empty string.") content: String
+        @Param("Relative path inside the private sandbox; use an empty path only for pwd or root list.") path: String = "",
+        @Param("UTF-8 file content for write_file or replace_file; otherwise an empty string.") content: String = ""
     ): Map<String, String> {
         val execution = execute(
             AgentToolRequest(
@@ -489,7 +489,7 @@ class SheVAgentAdkTools(
     )
     suspend fun executeTermuxCommand(
         @Param("Команда Bash для Termux.") command: String,
-        @Param("Рабочий каталог Termux; используй ~/ если каталог не важен.") workingDirectory: String
+        @Param("Рабочий каталог Termux; используй ~/ если каталог не важен.") workingDirectory: String = "~/"
     ): Map<String, String> = executeTermuxTool(
         "agent.termux_shell",
         mapOf("command" to command, "workingDirectory" to workingDirectory)
