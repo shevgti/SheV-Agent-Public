@@ -1024,15 +1024,10 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     // The previous path asked the harness for an effectively unlimited
                     // generation budget, so even a greeting could decode thousands of
                     // tokens before the model chose to stop.
-                    val compactContext = conversationContext.takeLast(6_000)
-                    val plainPrompt = buildString {
-                        if (compactContext.isNotBlank()) {
-                            append("Краткий контекст предыдущего диалога (справочно):\n")
-                            append(compactContext).append("\n")
-                        }
-                        append("Текущий запрос пользователя:\n").append(message)
-                        append("\nОтветь естественно, прямо и кратко. Не вызывай инструменты и не описывай внутренние процессы.")
-                    }
+                    val plainPrompt = NaturalConversationPromptBuilder.build(
+                        conversationContext = conversationContext,
+                        currentMessage = message
+                    )
                     val answer = backend.generate(plainPrompt, 512).trim()
                     check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
                     dao.updateConversationMessage(assistantProgressId, LocalMessageCipher.encrypt(answer), ConversationContextBuilder.STATUS_COMPLETE)
