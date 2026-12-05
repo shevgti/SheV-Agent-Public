@@ -11,10 +11,13 @@ class SheVAgentAdkToolsTest {
             .mapNotNull { method -> method.getAnnotation(com.google.adk.kt.annotations.Tool::class.java)?.name }
             .toSet()
 
-        assertEquals(
-            setOf("termux_setup", "build_android_apk", "termux_execute_command"),
-            exposedNames.intersect(setOf("termux_setup", "build_android_apk", "termux_execute_command"))
+        val requiredFunctions = setOf(
+            "sandbox_file_operation",
+            "termux_setup",
+            "build_android_apk",
+            "termux_execute_command"
         )
+        assertEquals(requiredFunctions, exposedNames.intersect(requiredFunctions))
     }
 
     @Test fun scopedAdapterExposesOnlyRegisteredIdsAndDeniesOtherCalls() {
