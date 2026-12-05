@@ -412,6 +412,34 @@ class SheVAgentAdkTools(
         }
     }
 
+    @Tool(
+        name = "sandbox_file_operation",
+        description = "Creates, reads and lists files in MegaAgent's private project sandbox. Use pwd to inspect the root, list to inspect a folder, write_file to create a new UTF-8 text file, replace_file to update a file, and read_file to inspect it. Paths are confined to the private sandbox; create Android projects under projects/<projectId>/. Each write is verified by reading the file back. Do not use this tool for Termux commands; use build_android_apk after the project is complete."
+    )
+    fun sandboxFileOperation(
+        @Param("Operation: pwd, list, read_file, write_file or replace_file.") command: String,
+        @Param("Relative path inside the private sandbox; use an empty path only for pwd or root list.") path: String,
+        @Param("UTF-8 file content for write_file or replace_file; otherwise an empty string.") content: String
+    ): Map<String, String> {
+        val execution = execute(
+            AgentToolRequest(
+                toolId = "agent.sandbox",
+                capability = AgentCapability.ANALYZE_DATA,
+                input = Gson().toJson(mapOf("command" to command, "path" to path, "content" to content))
+            )
+        )
+        val result = execution.result
+        return if (execution.status == AgentToolExecutionStatus.COMPLETED && result?.success == true) {
+            mapOf("status" to "ok", "result" to result.output)
+        } else {
+            mapOf(
+                "status" to "failed",
+                "reason" to (result?.errorCode ?: execution.status.name),
+                "message" to (result?.output ?: "Операция в приватной песочнице не выполнена.")
+            )
+        }
+    }
+
     /**
      * Exposes Termux operations to the ADK function-calling surface. All execution
      * still passes through AgentToolExecutor and its capability/schema/allowlist gates.
