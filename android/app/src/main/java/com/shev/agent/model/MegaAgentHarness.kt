@@ -144,7 +144,7 @@ internal class MegaAgentHarness(
                 toolCalls,
                 limits.maxToolSteps
             ))
-            lastModelText = model.generate(boundPrompt(nextPrompt), effectivePerCallTokenBudget).trim()
+            lastModelText = model.generate(boundPrompt(nextPrompt), tokenBudgetFor(boundedRequest)).trim()
             modelCalls++
 
             val decision = parseDecision(lastModelText)
@@ -331,7 +331,7 @@ internal class MegaAgentHarness(
         var effectiveBlockedReason = blockedReason
         val canFinalizeWithModel = effectiveBlockedReason == null && callsUsed < limits.maxModelCalls
         val answer = if (canFinalizeWithModel) {
-            val raw = model.generate(boundPrompt(prompt), effectivePerCallTokenBudget).trim()
+            val raw = model.generate(boundPrompt(prompt), tokenBudgetFor(request)).trim()
             callsUsed++
             when (val parsed = parseDecision(raw)) {
                 is Decision.Final -> parsed.answer
@@ -378,8 +378,13 @@ internal class MegaAgentHarness(
         )
     }
 
-    private val effectivePerCallTokenBudget: Int
-        get() = limits.maxTokensPerCall
+    private fun tokenBudgetFor(request: String): Int {
+        if (!isAndroidBuildIntent(request)) return limits.maxTokensPerCall
+        // APK tasks need enough output room for a complete JSON tool call plus source text.
+        // Never exceed half of the active context window; the native backend also clamps
+        // generation to the actual remaining context after the prompt.
+        return minOf(2_048, (model.contextSize / 2).coerceAtLeast(512))
+    }
 
     /**
      * Keep the beginning (system rules/catalog) and end (latest task/evidence) when
