@@ -31,12 +31,6 @@ class BonsaiRuntimeForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            BonsaiRuntimeOwner.release()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
         startForeground(NOTIFICATION_ID, buildNotification())
         // Android supplies a null intent when recreating a START_STICKY service after
         // process death. Restore the verified native model even if no Activity is open.
@@ -101,7 +95,6 @@ class BonsaiRuntimeForegroundService : Service() {
         private const val CHANNEL_ID = "megaagent_bonsai_runtime"
         private const val NOTIFICATION_ID = 8401
         private const val ACTION_START = "com.shev.agent.action.START_BONSAI_SERVICE"
-        private const val ACTION_STOP = "com.shev.agent.action.STOP_BONSAI_SERVICE"
 
         fun start(context: Context) {
             val intent = Intent(context, BonsaiRuntimeForegroundService::class.java).setAction(ACTION_START)
@@ -112,7 +105,7 @@ class BonsaiRuntimeForegroundService : Service() {
             // Release native memory before the model files are deleted. This is safe even
             // if Android has already destroyed the service instance.
             BonsaiRuntimeOwner.release()
-            context.startService(Intent(context, BonsaiRuntimeForegroundService::class.java).setAction(ACTION_STOP))
+            context.stopService(Intent(context, BonsaiRuntimeForegroundService::class.java))
         }
     }
 }
