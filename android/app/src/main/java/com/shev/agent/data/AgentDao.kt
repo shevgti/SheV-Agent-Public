@@ -206,7 +206,7 @@ interface AgentDao {
     suspend fun getRecentConversationMessages(limit: Int): List<ConversationMessageEntity>
 
     /** Fetch only complete conversational turns so failed/pending rows cannot crowd out usable context. */
-    @Query("SELECT * FROM conversation_messages WHERE status = 'complete' AND role IN ('user', 'assistant') ORDER BY createdAtEpochMillis DESC, id DESC LIMIT :limit")
+    @Query("SELECT * FROM conversation_messages WHERE role IN ('user', 'assistant') ORDER BY createdAtEpochMillis DESC, id DESC LIMIT :limit")
     suspend fun getRecentCompletedConversationMessages(limit: Int): List<ConversationMessageEntity>
 
     @Query("SELECT * FROM conversation_messages WHERE status = 'complete' AND role IN ('user', 'assistant') ORDER BY createdAtEpochMillis ASC, id ASC")
@@ -226,6 +226,9 @@ interface AgentDao {
 
     @Query("UPDATE conversation_messages SET status = :status WHERE id = :id")
     suspend fun updateConversationMessageStatus(id: String, status: String)
+
+    @Query("UPDATE conversation_messages SET content = :content, status = :status WHERE id = :id")
+    suspend fun updateConversationMessage(id: String, content: String, status: String)
 
 
     @Query("SELECT * FROM agent_skills ORDER BY updatedAtEpochMillis DESC")
