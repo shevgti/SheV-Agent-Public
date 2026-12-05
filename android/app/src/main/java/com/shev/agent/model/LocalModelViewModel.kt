@@ -838,6 +838,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     fun launchBonsai() {
         val existingBackend = bonsaiBackend
         if (existingBackend != null) {
+            // Re-attach the foreground service if Android recreated the Activity after
+            // stopping the service but left the process-wide native handle alive.
+            BonsaiRuntimeForegroundService.start(getApplication())
             mutableState.update {
                 it.copy(
                     bonsaiModelInstalled = true,
