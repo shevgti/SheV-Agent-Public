@@ -58,7 +58,8 @@ internal object TermuxApkExporter {
             }
         }
 
-        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val downloads = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            ?: throw IllegalStateException("Внешняя папка загрузок приложения недоступна.")
         val directory = File(downloads, "MegaAgent")
         check(directory.exists() || directory.mkdirs()) {
             "Не удалось создать папку Загрузки/MegaAgent."
@@ -71,7 +72,7 @@ internal object TermuxApkExporter {
             }
             check(temporary.length() == apk.length()) { "Проверка размера APK после копирования не пройдена." }
             check(temporary.renameTo(destination)) { "Не удалось опубликовать APK в папке Загрузки." }
-            return TermuxApkExportResult(Uri.fromFile(destination), "Загрузки/MegaAgent/$displayName")
+            return TermuxApkExportResult(Uri.fromFile(destination), "Папка загрузок MegaAgent: ${destination.absolutePath}")
         } catch (failure: Exception) {
             temporary.delete()
             throw failure
