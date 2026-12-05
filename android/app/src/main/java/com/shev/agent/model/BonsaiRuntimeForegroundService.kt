@@ -9,7 +9,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.shev.agent.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,7 +79,7 @@ class BonsaiRuntimeForegroundService : Service() {
     }
 
     private fun buildNotification(
-        message: String = "Сервис удерживает локальную модель в памяти при переключении приложений"
+        message: String = "Сервис поддерживает работу локальной модели при переключении приложений"
     ): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
