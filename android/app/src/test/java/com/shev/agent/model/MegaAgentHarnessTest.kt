@@ -212,14 +212,30 @@ class MegaAgentHarnessTest {
             )
         )
         var firstPrompt = ""
+        var modelCalls = 0
+        var executedTool: String? = null
         val report = kotlinx.coroutines.runBlocking {
             MegaAgentHarness(
                 BonsaiHarnessModel { prompt, _ ->
-                    firstPrompt = prompt
-                    """{"action":"final","answer":"Сейчас создам приложение."}"""
+                    modelCalls++
+                    if (modelCalls == 1) {
+                        firstPrompt = prompt
+                        """{"action":"final","answer":"Сейчас создам приложение."}"""
+                    } else if (modelCalls == 2) {
+                        assertTrue(prompt.contains("Не отвечай action=final"))
+                        """{"action":"tool","tool_id":"agent.termux_build","capability":"FULL_TERMUX_ACCESS","input":{"projectId":"new-year-timer"}}"""
+                    } else {
+                        """{"action":"final","answer":"APK собран на телефоне."}"""
+                    }
                 },
                 listOf(sandboxTool, setupTool, buildTool),
-                executeTool = { error("Catalog test must not execute a build") }
+                executeTool = { request ->
+                    executedTool = request.toolId
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "APK_READY=true\\nAPK_DOWNLOAD_PATH=Загрузки/MegaAgent/MegaAgent-new-year-timer.apk")
+                    )
+                }
             ).run("Создай APK приложение, которое считает дни до Нового года.")
         }
 
@@ -227,8 +243,11 @@ class MegaAgentHarnessTest {
         assertTrue(firstPrompt.contains("agent.termux_setup"))
         assertTrue(firstPrompt.contains("agent.termux_build"))
         assertTrue(firstPrompt.contains("Сборка пользовательского APK выполняется на телефоне в Termux"))
-        assertEquals(MegaAgentHarness.Phase.BLOCKED, report.phase)
-        assertTrue(report.answer.contains("Модель не вызвала инструмент"))
+        assertEquals("agent.termux_build", executedTool)
+        assertEquals(1, report.toolCalls)
+        assertEquals(MegaAgentHarness.Phase.COMPLETED, report.phase)
+        assertTrue(report.observations.single().contains("APK_READY=true"))
+        assertTrue(report.observations.single().contains("APK_DOWNLOAD_PATH="))
     }
 
     @Test
