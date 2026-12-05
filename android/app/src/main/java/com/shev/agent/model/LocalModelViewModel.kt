@@ -225,7 +225,8 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 dao.markInterruptedConversationMessagesFailed()
                 recoverInterruptedAgentTasks()
-                // Load only completed conversational turns. Pending/failed rows are not display history.
+                // Keep interrupted turns visible. A process death must never erase the user's
+                // latest prompt or the assistant's last persisted progress message.
                 val history = dao.getRecentCompletedConversationMessages(HISTORY_DISPLAY_LIMIT).asReversed()
                     .map { it.copy(content = LocalMessageCipher.decrypt(it.content)) }
                 mutableState.update {
@@ -971,6 +972,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + "Вы: $message") }
         responseJob = viewModelScope.launch(Dispatchers.IO) {
             val userId = UUID.randomUUID().toString()
+            val assistantProgressId = UUID.randomUUID().toString()
             try {
                 dao.appendConversationMessage(
                     ConversationMessageEntity(
@@ -979,6 +981,16 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         content = LocalMessageCipher.encrypt(message),
                         status = ConversationContextBuilder.STATUS_PENDING,
                         createdAtEpochMillis = System.currentTimeMillis()
+                    )
+                )
+                // Persist a visible assistant acknowledgement before expensive inference/tool work.
+                dao.appendConversationMessage(
+                    ConversationMessageEntity(
+                        id = assistantProgressId,
+                        role = ConversationContextBuilder.ROLE_ASSISTANT,
+                        content = LocalMessageCipher.encrypt("Принял задачу. Начинаю выполнение…"),
+                        status = ConversationContextBuilder.STATUS_PENDING,
+                        createdAtEpochMillis = System.currentTimeMillis() + 1
                     )
                 )
                 // A plain conversational turn must stay on the shortest path: do not
@@ -1001,15 +1013,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     val answer = backend.generate(plainPrompt, 512).trim()
                     check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
-                    dao.appendConversationMessage(
-                        ConversationMessageEntity(
-                            id = UUID.randomUUID().toString(),
-                            role = ConversationContextBuilder.ROLE_ASSISTANT,
-                            content = LocalMessageCipher.encrypt(answer),
-                            status = ConversationContextBuilder.STATUS_COMPLETE,
-                            createdAtEpochMillis = System.currentTimeMillis()
-                        )
-                    )
+                    dao.updateConversationMessage(assistantProgressId, LocalMessageCipher.encrypt(answer), ConversationContextBuilder.STATUS_COMPLETE)
                     dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_COMPLETE)
                     mutableState.update { it.copy(messages = it.messages + "SheV: $answer") }
                     return@launch
@@ -1057,21 +1061,16 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 ).answer
                 check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
-                dao.appendConversationMessage(
-                    ConversationMessageEntity(
-                        id = UUID.randomUUID().toString(),
-                        role = ConversationContextBuilder.ROLE_ASSISTANT,
-                        content = LocalMessageCipher.encrypt(answer),
-                        status = ConversationContextBuilder.STATUS_COMPLETE,
-                        createdAtEpochMillis = System.currentTimeMillis()
-                    )
-                )
+                dao.updateConversationMessage(assistantProgressId, LocalMessageCipher.encrypt(answer), ConversationContextBuilder.STATUS_COMPLETE)
                 dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_COMPLETE)
                 mutableState.update { it.copy(messages = it.messages + "SheV: $answer") }
             } catch (cancelled: CancellationException) {
+                runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
+                runCatching { dao.updateConversationMessageStatus(assistantProgressId, ConversationContextBuilder.STATUS_FAILED) }
                 throw cancelled
             } catch (failure: Exception) {
                 runCatching { dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_FAILED) }
+                runCatching { dao.updateConversationMessageStatus(assistantProgressId, ConversationContextBuilder.STATUS_FAILED) }
                 mutableState.update { it.copy(error = failure.message ?: "Ошибка генерации Bonsai.") }
             } finally {
                 mutableState.update { it.copy(busy = false, streamingMessage = null) }
@@ -3324,7 +3323,12 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun formatMessage(message: ConversationMessageEntity): String {
         val speaker = if (message.role == ConversationContextBuilder.ROLE_USER) "Вы" else "SheV"
-        val suffix = if (message.status != ConversationContextBuilder.STATUS_COMPLETE) " (не завершено)" else ""
+        val suffix = when (message.status) {
+            ConversationContextBuilder.STATUS_COMPLETE -> ""
+            ConversationContextBuilder.STATUS_PENDING -> " (выполнение прервано или продолжается)"
+            ConversationContextBuilder.STATUS_FAILED -> " (не выполнено)"
+            else -> " (статус: ${message.status})"
+        }
         return "$speaker: ${message.content}$suffix"
     }
 
