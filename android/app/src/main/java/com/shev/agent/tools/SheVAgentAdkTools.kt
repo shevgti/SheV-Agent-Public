@@ -477,7 +477,7 @@ class SheVAgentAdkTools(
 
     @Tool(
         name = "build_android_apk",
-        description = "Собирает Android APK непосредственно на телефоне пользователя в Termux. Сначала создай полный проект в приватной песочнице MegaAgent: projects/<projectId>/. Инструмент проверит проект, передаст его в Termux, выполнит Gradle assembleDebug, проверит подпись и package metadata, затем вернёт APK в хранилище MegaAgent. Передай только безопасный projectId, например new-year-timer."
+        description = "Собирает Android APK непосредственно на телефоне пользователя в Termux. Сначала создай проект в приватной песочнице MegaAgent: projects/<projectId>/ со settings.gradle.kts, корневым build.gradle.kts, app/build.gradle.kts, app/src/main/AndroidManifest.xml и UTF-8 исходниками. Toolchain: Android API 37 / Build Tools 37.0.0; Gradle запускается из Termux. Инструмент передаст проект, выполнит Gradle assembleDebug, проверит подпись и package metadata, вернёт APK в MegaAgent и скопирует его в Загрузки/MegaAgent. Передай только безопасный projectId, например new-year-timer."
     )
     suspend fun buildAndroidApk(
         @Param("Безопасный ID проекта из projects/<projectId>, только строчные латинские буквы, цифры и дефисы.") projectId: String

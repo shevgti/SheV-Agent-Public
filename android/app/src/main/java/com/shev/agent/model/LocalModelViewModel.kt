@@ -2308,7 +2308,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentToolDescriptor(
                     id = "agent.termux_build",
                     title = "Собрать APK локально в Termux",
-                    description = "Проверяет локальный Android toolchain, передаёт проверенный проект из приватной песочницы MegaAgent в Termux и запускает локальную Gradle-сборку с проверкой подписи и метаданных APK. Проект должен находиться в sandbox/projects/<projectId>.",
+                    description = "Проверяет локальный Android toolchain, передаёт проект из приватной песочницы MegaAgent в Termux и запускает локальную Gradle assembleDebug с проверкой подписи и метаданных APK. Проект в sandbox/projects/<projectId> должен включать settings.gradle(.kts), корневой build.gradle(.kts), app/build.gradle(.kts), AndroidManifest.xml и UTF-8 исходники. В Termux установлен Android API 37 / Build Tools 37.0.0.",
                     capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
                     inputSchema = ToolInputSchema(
                         listOf(
