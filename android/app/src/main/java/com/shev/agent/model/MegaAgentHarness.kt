@@ -696,6 +696,8 @@ internal class MegaAgentHarness(
      * These aliases only decide what is shown in the prompt; they never grant access.
      */
     private companion object {
+        const val MAX_ANDROID_BUILD_ACTION_RETRIES = 4
+
         val TOOL_CATALOG_ALIASES = mapOf(
             "agent.web_search" to setOf("найди", "поищи", "в интернете", "в сети", "источник", "поиск"),
             "browser.agent_command" to setOf("браузер", "открой сайт", "перейди на сайт", "нажми на сайте", "веб-страниц"),
@@ -757,10 +759,6 @@ internal class MegaAgentHarness(
         append("\nПредыдущий ответ (не доказательство выполнения): ").append(previousAnswer.take(1_000))
         append("\nКаталог инструментов:\n").append(catalog)
         append("\nФактические наблюдения:\n").append(observations.joinToString("\n") { it.render() })
-    }
-
-    private companion object {
-        const val MAX_ANDROID_BUILD_ACTION_RETRIES = 4
     }
 
     private fun requiresToolEvidence(request: String): Boolean {
