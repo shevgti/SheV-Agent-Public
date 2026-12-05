@@ -727,12 +727,18 @@ internal class MegaAgentHarness(
         else -> defaultMillis
     }
 
-    private fun isAndroidBuildIntent(text: String): Boolean = listOf(
-        "apk", "апк", "собери приложение", "собрать приложение", "создай приложение",
-        "создать приложение", "сборка приложения", "сборку приложения",
-        "скомпилируй приложение", "android app", "android application",
-        "android project", "gradle assemble"
-    ).any { it in text }
+    private fun isAndroidBuildIntent(text: String): Boolean {
+        // Requests may contain APK/Android in mixed case (including Russian sentences).
+        // Normalize here because this helper is called with both raw user text and
+        // already-normalized catalog text; routing must behave identically in both paths.
+        val normalized = text.lowercase()
+        return listOf(
+            "apk", "апк", "собери приложение", "собрать приложение", "создай приложение",
+            "создать приложение", "сборка приложения", "сборку приложения",
+            "скомпилируй приложение", "android app", "android application",
+            "android project", "gradle assemble"
+        ).any { it in normalized }
+    }
 
     private fun hasVerifiedAndroidApk(observations: List<Observation>): Boolean =
         observations.any { observation ->
