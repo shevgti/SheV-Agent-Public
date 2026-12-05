@@ -2871,20 +2871,33 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                             if (!imported.succeeded) {
                                                 AgentToolResult(false, output + "\nAPK собран, но не удалось вернуть его в MegaAgent: " + imported.error.orEmpty(), "APK_IMPORT_FAILED")
                                             } else {
+                                                val exported = runCatching {
+                                                    com.shev.agent.tools.TermuxApkExporter.export(
+                                                        app,
+                                                        checkNotNull(imported.file),
+                                                        projectId
+                                                    )
+                                                }
                                                 app.getSharedPreferences("megaagent_artifacts", Application.MODE_PRIVATE).edit()
                                                     .putString("latest_apk_path", imported.file?.absolutePath)
                                                     .putString("latest_apk_package", imported.packageName)
                                                     .putString("latest_apk_sha256", imported.sha256)
+                                                    .putString("latest_apk_download_uri", exported.getOrNull()?.uri?.toString())
+                                                    .putString("latest_apk_download_path", exported.getOrNull()?.displayPath)
                                                     .apply()
                                                 mutableState.value = mutableState.value.copy(
                                                     latestBuiltApkPath = imported.file?.absolutePath,
                                                     latestBuiltApkPackage = imported.packageName,
                                                     latestBuiltApkSha256 = imported.sha256
                                                 )
+                                                val delivery = exported.getOrNull()?.let {
+                                                    "\\nAPK_DOWNLOAD_PATH=" + it.displayPath + "\\nAPK_DOWNLOAD_URI=" + it.uri
+                                                } ?: "\\nAPK_DOWNLOAD_EXPORT_FAILED=" +
+                                                    (exported.exceptionOrNull()?.message ?: "Не удалось скопировать APK в Загрузки.")
                                                 AgentToolResult(
                                                     true,
-                                                    output + "\nAPK_READY=true\npackage=" + imported.packageName.orEmpty() +
-                                                        "\nsha256=" + imported.sha256.orEmpty(),
+                                                    output + "\\nAPK_READY=true\\npackage=" + imported.packageName.orEmpty() +
+                                                        "\\nsha256=" + imported.sha256.orEmpty() + delivery,
                                                     null
                                                 )
                                             }
