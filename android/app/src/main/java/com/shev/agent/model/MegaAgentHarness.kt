@@ -383,7 +383,7 @@ internal class MegaAgentHarness(
         // APK tasks need enough output room for a complete JSON tool call plus source text.
         // Never exceed half of the active context window; the native backend also clamps
         // generation to the actual remaining context after the prompt.
-        return minOf(2_048, (model.contextSize / 2).coerceAtLeast(512))
+        return minOf(2_048, (model.contextSize / 2).coerceAtLeast(256))
     }
 
     /**
