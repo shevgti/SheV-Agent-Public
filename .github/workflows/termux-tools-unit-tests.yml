@@ -1,6 +1,12 @@
 name: MegaAgent Termux tool unit tests
 
 on:
+  push:
+    branches:
+      - megaagent/termux-adk-exposure
+    paths:
+      - "android/**"
+      - ".github/workflows/termux-tools-unit-tests.yml"
   pull_request:
     branches:
       - megaagent/background-runtime-chat-context-hardening
