@@ -7,6 +7,8 @@ import java.nio.file.Files
 import com.shev.agent.tools.AgentToolDescriptor
 import com.shev.agent.tools.AgentToolExecutionResult
 import com.shev.agent.tools.AgentToolExecutionStatus
+import com.shev.agent.tools.AgentToolPostconditionEvidence
+import com.shev.agent.tools.AgentToolEvidenceSource
 import com.shev.agent.tools.AgentToolResult
 import com.shev.agent.tools.ToolInputField
 import com.shev.agent.tools.ToolInputSchema
@@ -233,7 +235,12 @@ class MegaAgentHarnessTest {
                     executedTool = request.toolId
                     AgentToolExecutionResult(
                         AgentToolExecutionStatus.COMPLETED,
-                        AgentToolResult(true, "APK_READY=true\\nAPK_DOWNLOAD_PATH=Загрузки/MegaAgent/MegaAgent-new-year-timer.apk")
+                        AgentToolResult(true, "APK_READY=true\\nAPK_DOWNLOAD_PATH=Загрузки/MegaAgent/MegaAgent-new-year-timer.apk"),
+                        AgentToolPostconditionEvidence(
+                            verified = true,
+                            reference = "test:apk-import-and-export-verified",
+                            source = AgentToolEvidenceSource.LOCAL_STATE_INSPECTION
+                        )
                     )
                 }
             ).run("Создай APK приложение, которое считает дни до Нового года.")
