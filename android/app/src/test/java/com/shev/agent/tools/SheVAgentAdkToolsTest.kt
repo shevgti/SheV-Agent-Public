@@ -3,9 +3,29 @@ package com.shev.agent.tools
 import com.shev.agent.AgentCapability
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SheVAgentAdkToolsTest {
+    @Test fun termuxOperationsAreExposedAsAdkFunctions() {
+        val registry = AgentToolRegistry()
+        val executor = AgentToolExecutor(registry, emptyMap())
+        val host = SheVAgentAdkTools(
+            executor = executor,
+            executionContext = AgentToolExecutionContext(emptySet())
+        )
+
+        // This exercises the actual KSP-generated ADK tool set, not annotation reflection.
+        val exposedNames = host.generatedTools().map { it.name }.toSet()
+        val requiredFunctions = setOf(
+            "sandbox_file_operation",
+            "termux_setup",
+            "build_android_apk",
+            "termux_execute_command"
+        )
+        assertTrue("Missing ADK functions: ${requiredFunctions - exposedNames}", exposedNames.containsAll(requiredFunctions))
+    }
+
     @Test fun scopedAdapterExposesOnlyRegisteredIdsAndDeniesOtherCalls() {
         val registry = AgentToolRegistry()
         registry.register(

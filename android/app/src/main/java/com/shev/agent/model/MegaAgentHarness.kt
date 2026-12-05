@@ -105,6 +105,9 @@ internal class MegaAgentHarness(
         val boundedRequest = request
         val context = conversationContext.takeLast(limits.maxContextChars)
         val startedAtNanos = System.nanoTime()
+        val runDurationLimitMillis = if (isAndroidBuildIntent(boundedRequest)) {
+            maxOf(limits.maxRunDurationMillis, 90 * 60 * 1_000L)
+        } else limits.maxRunDurationMillis
         val skills = verifiedSkillContext
         val catalog = buildCatalog(boundedRequest)
         val observations = mutableListOf<Observation>()
@@ -112,6 +115,7 @@ internal class MegaAgentHarness(
         var modelCalls = 0
         var toolCalls = 0
         var malformedRepairUsed = false
+        var androidBuildActionRetries = 0
         var nextPrompt = initialPrompt(boundedRequest, context, skills, catalog)
         var lastModelText = ""
 
@@ -121,7 +125,7 @@ internal class MegaAgentHarness(
             val consecutiveFailures = observations.asReversed().takeWhile { !it.success }.size
             val stopReason = when {
                 modelCalls >= limits.maxModelCalls -> "Достигнут безопасный бюджет вызовов модели (${limits.maxModelCalls})."
-                elapsedMillis >= limits.maxRunDurationMillis -> "Истекло безопасное время выполнения задачи (${limits.maxRunDurationMillis / 60_000L} мин.)."
+                elapsedMillis >= runDurationLimitMillis -> "Истекло безопасное время выполнения задачи (${runDurationLimitMillis / 60_000L} мин.)."
                 consecutiveFailures >= limits.maxConsecutiveFailures -> "Остановка после ${limits.maxConsecutiveFailures} последовательных неуспешных действий без подтверждённого прогресса."
                 else -> null
             }
@@ -162,6 +166,14 @@ internal class MegaAgentHarness(
                         onProgress = onProgress
                     )
                 }
+                if (isAndroidBuildIntent(boundedRequest) && !hasVerifiedAndroidApk(observations) &&
+                    androidBuildActionRetries < MAX_ANDROID_BUILD_ACTION_RETRIES) {
+                    androidBuildActionRetries++
+                    nextPrompt = androidBuildRequiredActionPrompt(
+                        boundedRequest, catalog, observations, lastModelText
+                    )
+                    continue
+                }
                 if (!malformedRepairUsed && requiresToolEvidence(boundedRequest)) {
                     malformedRepairUsed = true
                     nextPrompt = repairPrompt(lastModelText, catalog)
@@ -182,6 +194,24 @@ internal class MegaAgentHarness(
 
             when (decision) {
                 is Decision.Final -> {
+                    if (isAndroidBuildIntent(boundedRequest) && !hasVerifiedAndroidApk(observations)) {
+                        if (androidBuildActionRetries < MAX_ANDROID_BUILD_ACTION_RETRIES) {
+                            androidBuildActionRetries++
+                            nextPrompt = androidBuildRequiredActionPrompt(
+                                boundedRequest, catalog, observations, decision.answer
+                            )
+                            continue
+                        }
+                        return finalizeFromEvidence(
+                            request = boundedRequest,
+                            observations = observations,
+                            modelCalls = modelCalls,
+                            toolCalls = toolCalls,
+                            blockedReason = "APK не подтверждён: локальный инструмент agent.termux_build не вернул одновременно APK_READY=true и APK_DOWNLOAD_PATH.",
+                            candidateAnswer = decision.answer,
+                            onProgress = onProgress
+                        )
+                    }
                     if (observations.isEmpty() && !requiresToolEvidence(boundedRequest)) {
                         return Report(decision.answer, Phase.COMPLETED, modelCalls, toolCalls, emptyList())
                     }
@@ -401,6 +431,10 @@ internal class MegaAgentHarness(
             "тормозит", "ошибка", "не отвечает", "производительност"
         ).any { it in text }
         val discovery = tools.filter { it.id == "agent.cli_hub" }
+        val androidBuildIntent = isAndroidBuildIntent(text)
+        val androidBuildTools = if (androidBuildIntent) {
+            tools.filter { it.id in setOf("agent.sandbox", "agent.termux_setup", "agent.termux_build") }
+        } else emptyList()
         val diagnostics = if (diagnosticIntent) {
             tools.filter { it.id == "agent.self_heal" || it.id == "agent.self_improve" }
         } else emptyList()
@@ -422,7 +456,7 @@ internal class MegaAgentHarness(
         }
         // Keep the full registry executable in this run; only the prompt catalog is
         // narrowed to relevant tools plus discovery. This preserves context for the task.
-        return (relevant + diagnostics + discovery)
+        return (relevant + diagnostics + discovery + androidBuildTools)
             .distinctBy { it.id }
             .joinToString("\n") { descriptor ->
                 val capabilities = descriptor.capabilities.joinToString(",") { it.name }
@@ -447,7 +481,8 @@ internal class MegaAgentHarness(
         append("Выбирай только инструмент из каталога; capability должна быть объявлена у него. ")
         append("Высокорисковые действия могут быть остановлены политикой и потребовать подтверждения пользователя. ")
         append("Для управления Android сначала вызови device.inspect_visible_screen, затем выполни одно конкретное действие через device.perform_android_action и снова вызови device.inspect_visible_screen, чтобы проверить результат. Для сложной последовательности можешь использовать agent.plan_task как справочный план; он не разрешает и не выполняет действия. Координаты задавай в пикселях экрана; не повторяй действие до проверки результата. ")
-        append("Для реальных файлов используй device.read_workspace_file / device.create_workspace_text_file только внутри выбранной пользователем SAF-папки. agent.sandbox — отдельная приватная scratch-папка, не посредник для реальных файлов и не замена файловой системы пользователя. ")
+        append("Для реальных файлов используй device.read_workspace_file / device.create_workspace_text_file только внутри выбранной пользователем SAF-папки. agent.sandbox — отдельная приватная scratch-папка для создаваемых проектов и временных файлов; для Android-проекта используй projects/<projectId>/. ")
+        append("Если пользователь просит создать, собрать или скомпилировать Android-приложение/APK (включая написание «апк»), обязательно выполни локальный конвейер: сначала agent.termux_setup с action=doctor; если toolchain отсутствует — agent.termux_setup с action=bootstrap; затем создай все файлы проекта через agent.sandbox (write_file) в projects/<projectId>/; после проверки полноты проекта вызови agent.termux_build с projectId. Минимальный проект должен включать settings.gradle.kts, build.gradle.kts, app/build.gradle.kts, app/src/main/AndroidManifest.xml и исходники в app/src/main/java/. Ориентируйся на AGP 9.3.1, compileSdk 37, minSdk 28, targetSdk 35; используй Java/Kotlin и только UTF-8 текстовые файлы, не добавляй бинарный Gradle wrapper или бинарные assets. Сборка пользовательского APK выполняется на телефоне в Termux, не через GitHub Actions. Не говори, что APK готов, пока инструмент не вернёт APK_READY=true и APK_DOWNLOAD_PATH. ")
         append("Ограниченный Accessibility bridge не является ADB. Android-приложение не имеет прямого ADB-доступа к самому телефону или удалённому компьютеру. Управление Windows shell и процессами требует отдельного сопряжённого desktop companion; если он не подключён, сообщи о недоступности и не имитируй выполнение. ")
         append("Если нужного инструмента нет в основном каталоге, сначала вызови agent.cli_hub с command=find_tools и query, затем command=load_tool с точным toolId. Используй найденную схему и только затем вызывай инструмент. Не выдумывай shell-команды: CLI Hub поддерживает только перечисленные команды. ")
         append("Каталог инструментов:\n").append(catalog).append("\n")
@@ -661,6 +696,8 @@ internal class MegaAgentHarness(
      * These aliases only decide what is shown in the prompt; they never grant access.
      */
     private companion object {
+        const val MAX_ANDROID_BUILD_ACTION_RETRIES = 4
+
         val TOOL_CATALOG_ALIASES = mapOf(
             "agent.web_search" to setOf("найди", "поищи", "в интернете", "в сети", "источник", "поиск"),
             "browser.agent_command" to setOf("браузер", "открой сайт", "перейди на сайт", "нажми на сайте", "веб-страниц"),
@@ -672,13 +709,16 @@ internal class MegaAgentHarness(
             "agent.current_weather" to setOf("погода", "температура", "прогноз погоды"),
             "agent.current_local_time" to setOf("который час", "текущее время", "сегодняшняя дата"),
             "agent.memory_search" to setOf("вспомни", "найди в памяти", "что я говорил", "из прошлой беседы"),
-            "agent.plan_task" to setOf("составь план", "разбей на шаги", "план выполнения")
+            "agent.plan_task" to setOf("составь план", "разбей на шаги", "план выполнения"),
+            "agent.sandbox" to setOf("создай проект", "создай приложение", "исходный код", "файлы проекта", "проект android", "проект приложения", "android project"),
+            "agent.termux_setup" to setOf("термукс", "termux", "проверь сборочную среду", "настрой сборку", "установи android sdk", "локальный сборщик"),
+            "agent.termux_build" to setOf("апк", "apk", "собери apk", "собери апк", "создай apk", "создай апк", "собери приложение", "сборка приложения", "скомпилируй приложение", "android apk")
         )
     }
 
     private val termuxShellTimeoutMillis = 20 * 60 * 1_000L
     private val termuxSetupTimeoutMillis = 27 * 60 * 1_000L
-    private val termuxBuildTimeoutMillis = 28 * 60 * 1_000L
+    private val termuxBuildTimeoutMillis = 32 * 60 * 1_000L
 
     private fun toolTimeoutMillis(toolId: String, defaultMillis: Long): Long = when (toolId) {
         "agent.termux_shell" -> termuxShellTimeoutMillis
@@ -687,10 +727,50 @@ internal class MegaAgentHarness(
         else -> defaultMillis
     }
 
+    private fun isAndroidBuildIntent(text: String): Boolean {
+        // Requests may contain APK/Android in mixed case (including Russian sentences).
+        // Normalize here because this helper is called with both raw user text and
+        // already-normalized catalog text; routing must behave identically in both paths.
+        val normalized = text.lowercase()
+        return listOf(
+            "apk", "апк", "собери приложение", "собрать приложение", "создай приложение",
+            "создать приложение", "сборка приложения", "сборку приложения",
+            "скомпилируй приложение", "android app", "android application",
+            "android project", "gradle assemble"
+        ).any { it in normalized }
+    }
+
+    private fun hasVerifiedAndroidApk(observations: List<Observation>): Boolean =
+        observations.any { observation ->
+            observation.toolId == "agent.termux_build" &&
+                observation.success &&
+                "APK_READY=true" in observation.output &&
+                "APK_DOWNLOAD_PATH=" in observation.output
+        }
+
+    private fun androidBuildRequiredActionPrompt(
+        request: String,
+        catalog: String,
+        observations: List<Observation>,
+        previousAnswer: String
+    ): String = buildString {
+        append("Ты — MegaAgent, выполняющий локальную сборку Android-приложения на телефоне. ")
+        append("Предыдущий обычный ответ не выполнил задачу. Не отвечай action=final и не утверждай, что приступил или завершил работу. ")
+        append("Продолжай через реальные инструменты из каталога. ")
+        append("Сначала проверь Termux через agent.termux_setup с input {\"action\":\"doctor\"}; если toolchain отсутствует, вызови bootstrap. ")
+        append("Создай все UTF-8 файлы проекта в agent.sandbox внутри projects/<projectId>/, затем вызови agent.termux_build с этим projectId. ")
+        append("Задача считается выполненной только после успешного результата agent.termux_build, содержащего APK_READY=true и APK_DOWNLOAD_PATH=. ")
+        append("Верни ровно JSON вызова инструмента: {\"action\":\"tool\",\"tool_id\":\"id\",\"capability\":\"ENUM\",\"input\":{}}. ")
+        append("\nЗадача: ").append(request)
+        append("\nПредыдущий ответ (не доказательство выполнения): ").append(previousAnswer.take(1_000))
+        append("\nКаталог инструментов:\n").append(catalog)
+        append("\nФактические наблюдения:\n").append(observations.joinToString("\n") { it.render() })
+    }
+
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell", "bash", "termux", "термукс", "терминал", "gradle", "apk", "собери apk",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell", "bash", "termux", "термукс", "терминал", "gradle", "apk", "апк", "собери apk", "собери апк", "создай апк", "создай apk", "создай приложение", "создать приложение", "сборка приложения",
             "информация о модели", "параметры модели", "самодиагностика", "самовосстановление", "самоулучшение", "вызови инструмент",
             "диагност", "почему", "медленно", "долго отвечает", "зависает", "тормозит", "не отвечает", "производительност",
             "найди", "поищи", "проверь", "открой", "перейди", "зайди", "скачай", "загрузи",

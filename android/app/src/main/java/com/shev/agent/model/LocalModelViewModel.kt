@@ -2308,7 +2308,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 AgentToolDescriptor(
                     id = "agent.termux_build",
                     title = "Собрать APK локально в Termux",
-                    description = "Проверяет локальный Android toolchain, передаёт проверенный проект из приватной песочницы MegaAgent в Termux и запускает локальную Gradle-сборку с проверкой подписи и метаданных APK. Проект должен находиться в sandbox/projects/<projectId>.",
+                    description = "Проверяет локальный Android toolchain, передаёт проект из приватной песочницы MegaAgent в Termux и запускает локальную Gradle assembleDebug с проверкой подписи и метаданных APK. Проект в sandbox/projects/<projectId> должен включать settings.gradle(.kts), корневой build.gradle(.kts), app/build.gradle(.kts), AndroidManifest.xml и UTF-8 исходники. В Termux установлен Android API 37 / Build Tools 37.0.0.",
                     capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
                     inputSchema = ToolInputSchema(
                         listOf(
@@ -2851,7 +2851,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                     val build = com.shev.agent.tools.TermuxBuildBridge.execute(
                                         app,
                                         com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Build(projectId),
-                                        timeoutMs = 20 * 60 * 1000L
+                                        timeoutMs = 30 * 60 * 1000L
                                     )
                                     val output = buildString {
                                         append("project_transfer=verified")
@@ -2871,20 +2871,33 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                             if (!imported.succeeded) {
                                                 AgentToolResult(false, output + "\nAPK собран, но не удалось вернуть его в MegaAgent: " + imported.error.orEmpty(), "APK_IMPORT_FAILED")
                                             } else {
+                                                val exported = runCatching {
+                                                    com.shev.agent.tools.TermuxApkExporter.export(
+                                                        app,
+                                                        checkNotNull(imported.file),
+                                                        projectId
+                                                    )
+                                                }
                                                 app.getSharedPreferences("megaagent_artifacts", Application.MODE_PRIVATE).edit()
                                                     .putString("latest_apk_path", imported.file?.absolutePath)
                                                     .putString("latest_apk_package", imported.packageName)
                                                     .putString("latest_apk_sha256", imported.sha256)
+                                                    .putString("latest_apk_download_uri", exported.getOrNull()?.uri?.toString())
+                                                    .putString("latest_apk_download_path", exported.getOrNull()?.displayPath)
                                                     .apply()
                                                 mutableState.value = mutableState.value.copy(
                                                     latestBuiltApkPath = imported.file?.absolutePath,
                                                     latestBuiltApkPackage = imported.packageName,
                                                     latestBuiltApkSha256 = imported.sha256
                                                 )
+                                                val delivery = exported.getOrNull()?.let {
+                                                    "\\nAPK_DOWNLOAD_PATH=" + it.displayPath + "\\nAPK_DOWNLOAD_URI=" + it.uri
+                                                } ?: "\\nAPK_DOWNLOAD_EXPORT_FAILED=" +
+                                                    (exported.exceptionOrNull()?.message ?: "Не удалось скопировать APK в Загрузки.")
                                                 AgentToolResult(
                                                     true,
-                                                    output + "\nAPK_READY=true\npackage=" + imported.packageName.orEmpty() +
-                                                        "\nsha256=" + imported.sha256.orEmpty(),
+                                                    output + "\\nAPK_READY=true\\npackage=" + imported.packageName.orEmpty() +
+                                                        "\\nsha256=" + imported.sha256.orEmpty() + delivery,
                                                     null
                                                 )
                                             }
@@ -3060,7 +3073,68 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                         }
                     }
                 }
-
+            ),
+            postconditionVerifiers = mapOf(
+                "agent.termux_build" to com.shev.agent.tools.SuspendingAgentToolPostconditionVerifier { input, result ->
+                    // FULL_TERMUX_ACCESS is a high-risk capability. A successful process exit
+                    // alone is not enough: read the imported APK and the public Downloads copy
+                    // back from Android storage and compare both against the verified build hash.
+                    val projectId = runCatching {
+                        JsonParser.parseString(input).asJsonObject.get("projectId")?.asString.orEmpty()
+                    }.getOrDefault("")
+                    val app = getApplication<Application>()
+                    val prefs = app.getSharedPreferences("megaagent_artifacts", Application.MODE_PRIVATE)
+                    val privatePath = prefs.getString("latest_apk_path", null)
+                    val expectedSha = prefs.getString("latest_apk_sha256", null)?.lowercase()
+                    val downloadUri = prefs.getString("latest_apk_download_uri", null)
+                    val downloadPath = prefs.getString("latest_apk_download_path", null)
+                    val outputConfirmsDelivery =
+                        result.success &&
+                            "APK_READY=true" in result.output &&
+                            "APK_DOWNLOAD_PATH=" in result.output &&
+                            projectId.isNotBlank() &&
+                            privatePath?.contains("/megaagent-artifacts/$projectId/") == true &&
+                            downloadPath?.contains("MegaAgent-$projectId.apk") == true
+                    if (!outputConfirmsDelivery || expectedSha?.matches(Regex("[a-f0-9]{64}")) != true ||
+                        downloadUri.isNullOrBlank()
+                    ) {
+                        null
+                    } else {
+                        val privateApk = java.io.File(privatePath!!)
+                        fun sha256(stream: java.io.InputStream): String {
+                            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                            stream.use { source ->
+                                val buffer = ByteArray(32 * 1024)
+                                while (true) {
+                                    val count = source.read(buffer)
+                                    if (count < 0) break
+                                    digest.update(buffer, 0, count)
+                                }
+                            }
+                            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                        }
+                        val privateSha = runCatching {
+                            require(privateApk.isFile && privateApk.length() > 0L)
+                            sha256(privateApk.inputStream())
+                        }.getOrNull()
+                        val exportedSha = runCatching {
+                            val uri = android.net.Uri.parse(downloadUri)
+                            val stream = if (uri.scheme == "file") {
+                                java.io.File(uri.path ?: error("Missing exported APK path")).inputStream()
+                            } else {
+                                app.contentResolver.openInputStream(uri) ?: error("Exported APK is unreadable")
+                            }
+                            sha256(stream)
+                        }.getOrNull()
+                        if (privateSha == expectedSha && exportedSha == expectedSha) {
+                            com.shev.agent.tools.AgentToolPostconditionEvidence(
+                                verified = true,
+                                reference = "android-storage-readback:$projectId:$expectedSha",
+                                source = com.shev.agent.tools.AgentToolEvidenceSource.HOST_READ_BACK
+                            )
+                        } else null
+                    }
+                }
             )
         )
         val executionContext = AgentToolExecutionContext(

@@ -7,6 +7,8 @@ import java.nio.file.Files
 import com.shev.agent.tools.AgentToolDescriptor
 import com.shev.agent.tools.AgentToolExecutionResult
 import com.shev.agent.tools.AgentToolExecutionStatus
+import com.shev.agent.tools.AgentToolPostconditionEvidence
+import com.shev.agent.tools.AgentToolEvidenceSource
 import com.shev.agent.tools.AgentToolResult
 import com.shev.agent.tools.ToolInputField
 import com.shev.agent.tools.ToolInputSchema
@@ -178,6 +180,83 @@ class MegaAgentHarnessTest {
         assertTrue(report.blockedReason.orEmpty().contains("этапе финализации"))
         assertTrue(report.answer.contains("этот вызов не выполнялся"))
     }
+    @Test
+    fun russianApkRequestExposesSandboxAndLocalTermuxBuildPipeline() {
+        val sandboxTool = AgentToolDescriptor(
+            id = "agent.sandbox",
+            title = "Изолированная песочница файлов",
+            description = "Создаёт файлы проекта в приватной папке MegaAgent.",
+            capabilities = setOf(AgentCapability.ANALYZE_DATA),
+            inputSchema = ToolInputSchema(
+                listOf(
+                    ToolInputField("command", ToolInputType.STRING, required = true, maxLength = 16),
+                    ToolInputField("path", ToolInputType.STRING, required = false, maxLength = 240),
+                    ToolInputField("content", ToolInputType.STRING, required = false, maxLength = 7_600)
+                )
+            )
+        )
+        val setupTool = AgentToolDescriptor(
+            id = "agent.termux_setup",
+            title = "Настройка локального сборщика Termux",
+            description = "Проверяет и устанавливает локальную среду Android SDK/JDK/Gradle.",
+            capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("action", ToolInputType.STRING, required = true, maxLength = 16))
+            )
+        )
+        val buildTool = AgentToolDescriptor(
+            id = "agent.termux_build",
+            title = "Собрать APK локально в Termux",
+            description = "Собирает проект из приватной песочницы и возвращает APK.",
+            capabilities = setOf(AgentCapability.FULL_TERMUX_ACCESS),
+            inputSchema = ToolInputSchema(
+                listOf(ToolInputField("projectId", ToolInputType.STRING, required = true, maxLength = 48))
+            )
+        )
+        var firstPrompt = ""
+        var modelCalls = 0
+        var executedTool: String? = null
+        val report = kotlinx.coroutines.runBlocking {
+            MegaAgentHarness(
+                BonsaiHarnessModel { prompt, _ ->
+                    modelCalls++
+                    if (modelCalls == 1) {
+                        firstPrompt = prompt
+                        """{"action":"final","answer":"Сейчас создам приложение."}"""
+                    } else if (modelCalls == 2) {
+                        assertTrue(prompt.contains("Не отвечай action=final"))
+                        """{"action":"tool","tool_id":"agent.termux_build","capability":"FULL_TERMUX_ACCESS","input":{"projectId":"new-year-timer"}}"""
+                    } else {
+                        """{"action":"final","answer":"APK собран на телефоне."}"""
+                    }
+                },
+                listOf(sandboxTool, setupTool, buildTool),
+                executeTool = { request ->
+                    executedTool = request.toolId
+                    AgentToolExecutionResult(
+                        AgentToolExecutionStatus.COMPLETED,
+                        AgentToolResult(true, "APK_READY=true\\nAPK_DOWNLOAD_PATH=Загрузки/MegaAgent/MegaAgent-new-year-timer.apk"),
+                        AgentToolPostconditionEvidence(
+                            verified = true,
+                            reference = "test:apk-import-and-export-verified",
+                            source = AgentToolEvidenceSource.LOCAL_STATE_INSPECTION
+                        )
+                    )
+                }
+            ).run("Создай APK приложение, которое считает дни до Нового года.")
+        }
+
+        assertTrue(firstPrompt.contains("agent.sandbox"))
+        assertTrue(firstPrompt.contains("agent.termux_setup"))
+        assertTrue(firstPrompt.contains("agent.termux_build"))
+        assertTrue(firstPrompt.contains("Сборка пользовательского APK выполняется на телефоне в Termux"))
+        assertEquals("agent.termux_build", executedTool)
+        assertEquals(1, report.toolCalls)
+        assertEquals(MegaAgentHarness.Phase.COMPLETED, report.phase)
+        assertTrue(report.observations.single().contains("APK_READY=true"))
+        assertTrue(report.observations.single().contains("APK_DOWNLOAD_PATH="))
+    }
+
     @Test
     fun browserCatalogUsesRussianIntentAliases() {
         val browserTool = AgentToolDescriptor(
