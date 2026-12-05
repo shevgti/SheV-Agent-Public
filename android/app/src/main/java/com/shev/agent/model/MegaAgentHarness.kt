@@ -105,6 +105,9 @@ internal class MegaAgentHarness(
         val boundedRequest = request
         val context = conversationContext.takeLast(limits.maxContextChars)
         val startedAtNanos = System.nanoTime()
+        val runDurationLimitMillis = if (isAndroidBuildIntent(boundedRequest)) {
+            maxOf(limits.maxRunDurationMillis, 90 * 60 * 1_000L)
+        } else limits.maxRunDurationMillis
         val skills = verifiedSkillContext
         val catalog = buildCatalog(boundedRequest)
         val observations = mutableListOf<Observation>()
@@ -121,7 +124,7 @@ internal class MegaAgentHarness(
             val consecutiveFailures = observations.asReversed().takeWhile { !it.success }.size
             val stopReason = when {
                 modelCalls >= limits.maxModelCalls -> "Достигнут безопасный бюджет вызовов модели (${limits.maxModelCalls})."
-                elapsedMillis >= limits.maxRunDurationMillis -> "Истекло безопасное время выполнения задачи (${limits.maxRunDurationMillis / 60_000L} мин.)."
+                elapsedMillis >= runDurationLimitMillis -> "Истекло безопасное время выполнения задачи (${runDurationLimitMillis / 60_000L} мин.)."
                 consecutiveFailures >= limits.maxConsecutiveFailures -> "Остановка после ${limits.maxConsecutiveFailures} последовательных неуспешных действий без подтверждённого прогресса."
                 else -> null
             }
@@ -686,7 +689,7 @@ internal class MegaAgentHarness(
 
     private val termuxShellTimeoutMillis = 20 * 60 * 1_000L
     private val termuxSetupTimeoutMillis = 27 * 60 * 1_000L
-    private val termuxBuildTimeoutMillis = 28 * 60 * 1_000L
+    private val termuxBuildTimeoutMillis = 32 * 60 * 1_000L
 
     private fun toolTimeoutMillis(toolId: String, defaultMillis: Long): Long = when (toolId) {
         "agent.termux_shell" -> termuxShellTimeoutMillis

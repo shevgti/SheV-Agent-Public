@@ -2851,7 +2851,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                                     val build = com.shev.agent.tools.TermuxBuildBridge.execute(
                                         app,
                                         com.shev.agent.tools.TermuxBuildCommandPolicy.Command.Build(projectId),
-                                        timeoutMs = 20 * 60 * 1000L
+                                        timeoutMs = 30 * 60 * 1000L
                                     )
                                     val output = buildString {
                                         append("project_transfer=verified")
