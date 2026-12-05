@@ -741,6 +741,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     /** Downloads and verifies Bonsai first; loading it into RAM is a separate, retryable step. */
     fun installBonsai() {
         if (bonsaiInstallJob?.isActive == true || mutableState.value.busy) return
+        BonsaiRuntimeForegroundService.start(getApplication())
         mutableState.update { it.copy(error = null, bonsaiProgress = 0f, bonsaiStage = "Подготовка") }
         bonsaiInstallJob = viewModelScope.launch(Dispatchers.IO) {
             try {
