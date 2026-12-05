@@ -227,7 +227,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 recoverInterruptedAgentTasks()
                 // Keep interrupted turns visible. A process death must never erase the user's
                 // latest prompt or the assistant's last persisted progress message.
-                val history = dao.getRecentCompletedConversationMessages(HISTORY_DISPLAY_LIMIT).asReversed()
+                val history = dao.getRecentDisplayConversationMessages(HISTORY_DISPLAY_LIMIT).asReversed()
                     .map { it.copy(content = LocalMessageCipher.decrypt(it.content)) }
                 mutableState.update {
                     it.copy(
@@ -741,7 +741,7 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
     /** Downloads and verifies Bonsai first; loading it into RAM is a separate, retryable step. */
     fun installBonsai() {
         if (bonsaiInstallJob?.isActive == true || mutableState.value.busy) return
-        BonsaiRuntimeForegroundService.start(getApplication())
+        startBonsaiForegroundService()
         mutableState.update { it.copy(error = null, bonsaiProgress = 0f, bonsaiStage = "Подготовка") }
         bonsaiInstallJob = viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -854,6 +854,16 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         throw IllegalStateException("Не удалось запустить Bonsai даже с уменьшенным контекстом.", lastFailure)
+    }
+
+    private fun startBonsaiForegroundService() {
+        runCatching { BonsaiRuntimeForegroundService.start(getApplication()) }
+            .onFailure { failure ->
+                // A background-start restriction must not prevent the model from loading.
+                mutableState.update {
+                    it.copy(error = "Android не разрешил фоновый сервис Bonsai: " + (failure.message ?: failure::class.java.simpleName))
+                }
+            }
     }
 
     fun launchBonsai() {
@@ -973,12 +983,19 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
         }
         // Snapshot prior turns before appending the current user message; the current request
         // is supplied separately to the model and must not be duplicated in its context.
-        val conversationContext = mutableState.value.messages.takeLast(12).joinToString("\n")
         mutableState.update { it.copy(prompt = "", busy = true, error = null, messages = it.messages + "Вы: $message") }
         responseJob = viewModelScope.launch(Dispatchers.IO) {
             val userId = UUID.randomUUID().toString()
             val assistantProgressId = UUID.randomUUID().toString()
             try {
+                // Build context from durable completed turns only. Progress/error placeholders
+                // remain visible in the transcript but must never become model instructions.
+                val conversationContext = dao.getRecentCompletedConversationMessages(CONTEXT_HISTORY_LIMIT)
+                    .asReversed()
+                    .joinToString("\n") { row ->
+                        val speaker = if (row.role == ConversationContextBuilder.ROLE_USER) "Вы" else "SheV"
+                        "$speaker: " + LocalMessageCipher.decrypt(row.content)
+                    }
                 dao.appendConversationMessage(
                     ConversationMessageEntity(
                         id = userId,

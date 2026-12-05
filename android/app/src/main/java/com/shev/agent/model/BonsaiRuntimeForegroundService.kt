@@ -48,8 +48,8 @@ class BonsaiRuntimeForegroundService : Service() {
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("MegaAgent: модель Bonsai активна")
-            .setContentText("Локальная модель готова к работе в фоне")
+            .setContentTitle("MegaAgent поддерживает локальную модель")
+            .setContentText("Android удерживает процесс активным; модель может быть загружена или выполняться")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
