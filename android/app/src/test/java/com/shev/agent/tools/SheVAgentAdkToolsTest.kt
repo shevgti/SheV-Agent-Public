@@ -6,6 +6,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class SheVAgentAdkToolsTest {
+    @Test fun termuxOperationsAreExposedAsAdkFunctions() {
+        val exposedNames = SheVAgentAdkTools::class.java.declaredMethods
+            .mapNotNull { method -> method.getAnnotation(com.google.adk.kt.annotations.Tool::class.java)?.name }
+            .toSet()
+
+        assertEquals(
+            setOf("termux_setup", "build_android_apk", "termux_execute_command"),
+            exposedNames.intersect(setOf("termux_setup", "build_android_apk", "termux_execute_command"))
+        )
+    }
+
     @Test fun scopedAdapterExposesOnlyRegisteredIdsAndDeniesOtherCalls() {
         val registry = AgentToolRegistry()
         registry.register(
