@@ -412,6 +412,61 @@ class SheVAgentAdkTools(
         }
     }
 
+    /**
+     * Exposes Termux operations to the ADK function-calling surface. All execution
+     * still passes through AgentToolExecutor and its capability/schema/allowlist gates.
+     */
+    private suspend fun executeTermuxTool(
+        toolId: String,
+        input: Map<String, String>
+    ): Map<String, String> {
+        val execution = executeSuspending(
+            AgentToolRequest(
+                toolId = toolId,
+                capability = AgentCapability.FULL_TERMUX_ACCESS,
+                input = Gson().toJson(input)
+            )
+        )
+        val result = execution.result
+        return if (execution.status == AgentToolExecutionStatus.COMPLETED && result?.success == true) {
+            mapOf("status" to "ok", "result" to result.output)
+        } else {
+            mapOf(
+                "status" to if (execution.status == AgentToolExecutionStatus.APPROVAL_REQUIRED) "approval_required" else "failed",
+                "reason" to (result?.errorCode ?: execution.status.name),
+                "message" to (result?.output?.takeIf { it.isNotBlank() } ?: result?.errorCode ?: "Команда Termux не выполнена.")
+            )
+        }
+    }
+
+    @Tool(
+        name = "termux_setup",
+        description = "Проверяет и настраивает локальную среду сборки Android в Termux. action: doctor — диагностика; install_runner — установить фиксированный сборщик; bootstrap — установить JDK, Gradle и Android SDK. Bootstrap загружает пакеты и SDK, поэтому выполняй его только когда пользователь поручил настроить локальную сборку."
+    )
+    suspend fun setupTermux(
+        @Param("Одна операция: doctor, install_runner или bootstrap.") action: String
+    ): Map<String, String> = executeTermuxTool("agent.termux_setup", mapOf("action" to action))
+
+    @Tool(
+        name = "build_android_apk",
+        description = "Собирает Android APK непосредственно на телефоне пользователя в Termux. Сначала создай полный проект в приватной песочнице MegaAgent: projects/<projectId>/. Инструмент проверит проект, передаст его в Termux, выполнит Gradle assembleDebug, проверит подпись и package metadata, затем вернёт APK в хранилище MegaAgent. Передай только безопасный projectId, например new-year-timer."
+    )
+    suspend fun buildAndroidApk(
+        @Param("Безопасный ID проекта из projects/<projectId>, только строчные латинские буквы, цифры и дефисы.") projectId: String
+    ): Map<String, String> = executeTermuxTool("agent.termux_build", mapOf("projectId" to projectId))
+
+    @Tool(
+        name = "termux_execute_command",
+        description = "Выполняет Bash-команду в Termux с правами пользователя Termux, не Android root. Доступен только при включённом пользователем полном доступе MegaAgent к Termux и разрешении Android RUN_COMMAND. Используй для проверки окружения, установки необходимых пакетов и диагностики; не заявляй об успехе без кода завершения и вывода."
+    )
+    suspend fun executeTermuxCommand(
+        @Param("Команда Bash для Termux.") command: String,
+        @Param("Рабочий каталог Termux; используй ~/ если каталог не важен.") workingDirectory: String
+    ): Map<String, String> = executeTermuxTool(
+        "agent.termux_shell",
+        mapOf("command" to command, "workingDirectory" to workingDirectory)
+    )
+
     companion object {
         const val TOOL_ID = "agent.inspect_tools"
         const val CURRENT_TIME_TOOL_ID = "agent.current_local_time"
