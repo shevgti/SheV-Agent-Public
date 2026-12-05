@@ -15,6 +15,8 @@ class NaturalConversationPromptBuilderTest {
         assertTrue(prompt.contains("короткие ответы"))
         assertTrue(prompt.contains("Если просят повеселить"))
         assertTrue(prompt.contains("Если пользователь отвечает «ага»"))
+        assertTrue(prompt.contains("Пользователь: «Повесели меня»"))
+        assertTrue(prompt.contains("сразу расскажи шутку"))
         assertTrue(prompt.contains("Давай"))
     }
 
@@ -28,6 +30,8 @@ class NaturalConversationPromptBuilderTest {
         assertTrue(prompt.contains("Если пользователь пишет «что?»"))
         assertTrue(prompt.contains("Если спрашивают «ты кто?»"))
         assertTrue(prompt.contains("Не выдавай себя за человека"))
+        assertTrue(prompt.contains("Я ИИ-собеседник"))
+        assertTrue(prompt.contains("Я неудачно пошутил"))
     }
 
     @Test
