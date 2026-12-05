@@ -857,6 +857,9 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
 
     fun launchBonsai() {
         if (bonsaiBackend != null || mutableState.value.busy) return
+        // Start while the activity is visible so Android can promote the process before
+        // the memory-heavy native model load begins.
+        BonsaiRuntimeForegroundService.start(getApplication())
         viewModelScope.launch(Dispatchers.IO) {
             mutableState.update { it.copy(busy = true, error = null, bonsaiStage = "Загружаю Bonsai в память…") }
             try {
