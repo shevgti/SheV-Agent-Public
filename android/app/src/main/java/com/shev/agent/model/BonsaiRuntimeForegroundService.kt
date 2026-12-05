@@ -51,13 +51,15 @@ class BonsaiRuntimeForegroundService : Service() {
             try {
                 val installer = BonsaiInstallManager(applicationContext)
                 if (!installer.isModelInstalled() || !installer.isRuntimeInstalled()) {
-                    updateNotification("Файлы Bonsai не найдены; запуск будет восстановлен из приложения")
+                    // A sticky restart can race an interrupted model download. Do not leave
+                    // an idle foreground service running without a verified model.
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
                     return@launch
                 }
                 val backend = BonsaiRuntimeOwner.loadIfNeeded(applicationContext, installer)
-                updateNotification("Bonsai восстановлена и удерживается сервисом в памяти")
-                // Touch runtime info so an invalid JNI handle cannot be marked as restored.
-                backend.accelerationStatus
+                val acceleration = backend.accelerationStatus
+                updateNotification("Bonsai восстановлена · $acceleration")
             } catch (failure: Exception) {
                 updateNotification("Не удалось восстановить Bonsai: ${failure.message ?: failure.javaClass.simpleName}")
             }
