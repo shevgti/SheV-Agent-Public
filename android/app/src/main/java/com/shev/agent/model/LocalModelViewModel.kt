@@ -1020,20 +1020,21 @@ class LocalModelViewModel(application: Application) : AndroidViewModel(applicati
                 // This keeps "привет" independent from optional device integrations.
                 val needsTools = MegaAgentTaskRouter.shouldUseHarness(message)
                 if (!needsTools) {
-                    // Ordinary chat must not pay the orchestration/tool-planning cost.
-                    // The previous path asked the harness for an effectively unlimited
-                    // generation budget, so even a greeting could decode thousands of
-                    // tokens before the model chose to stop.
-                    val compactContext = conversationContext.takeLast(6_000)
-                    val plainPrompt = buildString {
-                        if (compactContext.isNotBlank()) {
-                            append("Краткий контекст предыдущего диалога (справочно):\n")
-                            append(compactContext).append("\n")
-                        }
-                        append("Текущий запрос пользователя:\n").append(message)
-                        append("\nОтветь естественно, прямо и кратко. Не вызывай инструменты и не описывай внутренние процессы.")
+                    // Greetings and other tiny social turns should never pay the native
+                    // model's cold-start / token-decoding cost.
+                    val instantAnswer = FastConversationReply.forMessage(message)
+                    if (instantAnswer != null) {
+                        dao.updateConversationMessage(assistantProgressId, LocalMessageCipher.encrypt(instantAnswer), ConversationContextBuilder.STATUS_COMPLETE)
+                        dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_COMPLETE)
+                        mutableState.update { it.copy(messages = it.messages + "SheV: $instantAnswer") }
+                        return@launch
                     }
-                    val answer = backend.generate(plainPrompt, 512).trim()
+                    // Keep the normal conversational path independent from tool setup.
+                    val plainPrompt = NaturalConversationPromptBuilder.build(
+                        conversationContext = conversationContext,
+                        currentMessage = message
+                    )
+                    val answer = backend.generate(plainPrompt, 160).trim()
                     check(answer.isNotBlank()) { "Bonsai вернула пустой ответ." }
                     dao.updateConversationMessage(assistantProgressId, LocalMessageCipher.encrypt(answer), ConversationContextBuilder.STATUS_COMPLETE)
                     dao.updateConversationMessageStatus(userId, ConversationContextBuilder.STATUS_COMPLETE)
