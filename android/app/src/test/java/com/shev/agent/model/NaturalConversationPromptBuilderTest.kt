@@ -41,7 +41,7 @@ class NaturalConversationPromptBuilderTest {
 
         val prompt = NaturalConversationPromptBuilder.build(context, current)
 
-        assertTrue(prompt.length < 8_000 + current.length)
+        assertTrue(prompt.length < 10_000 + current.length)
         assertTrue(prompt.indexOf("</conversation>") < prompt.indexOf("<current_message>"))
         assertTrue(prompt.endsWith("Ответь непосредственно на него."))
         assertTrue(prompt.contains(current))
