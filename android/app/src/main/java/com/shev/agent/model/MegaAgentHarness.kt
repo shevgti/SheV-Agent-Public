@@ -401,6 +401,10 @@ internal class MegaAgentHarness(
             "тормозит", "ошибка", "не отвечает", "производительност"
         ).any { it in text }
         val discovery = tools.filter { it.id == "agent.cli_hub" }
+        val androidBuildIntent = isAndroidBuildIntent(text)
+        val androidBuildTools = if (androidBuildIntent) {
+            tools.filter { it.id in setOf("agent.sandbox", "agent.termux_setup", "agent.termux_build") }
+        } else emptyList()
         val diagnostics = if (diagnosticIntent) {
             tools.filter { it.id == "agent.self_heal" || it.id == "agent.self_improve" }
         } else emptyList()
@@ -422,7 +426,7 @@ internal class MegaAgentHarness(
         }
         // Keep the full registry executable in this run; only the prompt catalog is
         // narrowed to relevant tools plus discovery. This preserves context for the task.
-        return (relevant + diagnostics + discovery)
+        return (relevant + diagnostics + discovery + androidBuildTools)
             .distinctBy { it.id }
             .joinToString("\n") { descriptor ->
                 val capabilities = descriptor.capabilities.joinToString(",") { it.name }
@@ -447,7 +451,8 @@ internal class MegaAgentHarness(
         append("Выбирай только инструмент из каталога; capability должна быть объявлена у него. ")
         append("Высокорисковые действия могут быть остановлены политикой и потребовать подтверждения пользователя. ")
         append("Для управления Android сначала вызови device.inspect_visible_screen, затем выполни одно конкретное действие через device.perform_android_action и снова вызови device.inspect_visible_screen, чтобы проверить результат. Для сложной последовательности можешь использовать agent.plan_task как справочный план; он не разрешает и не выполняет действия. Координаты задавай в пикселях экрана; не повторяй действие до проверки результата. ")
-        append("Для реальных файлов используй device.read_workspace_file / device.create_workspace_text_file только внутри выбранной пользователем SAF-папки. agent.sandbox — отдельная приватная scratch-папка, не посредник для реальных файлов и не замена файловой системы пользователя. ")
+        append("Для реальных файлов используй device.read_workspace_file / device.create_workspace_text_file только внутри выбранной пользователем SAF-папки. agent.sandbox — отдельная приватная scratch-папка для создаваемых проектов и временных файлов; для Android-проекта используй projects/<projectId>/. ")
+        append("Если пользователь просит создать, собрать или скомпилировать Android-приложение/APK (включая написание «апк»), обязательно выполни локальный конвейер: сначала agent.termux_setup с action=doctor; если toolchain отсутствует — agent.termux_setup с action=bootstrap; затем создай все файлы проекта через agent.sandbox (write_file) в projects/<projectId>/; после проверки полноты проекта вызови agent.termux_build с projectId. Сборка пользовательского APK выполняется на телефоне в Termux, не через GitHub Actions. Не говори, что APK готов, пока инструмент не вернёт APK_READY=true и APK_DOWNLOAD_PATH. ")
         append("Ограниченный Accessibility bridge не является ADB. Android-приложение не имеет прямого ADB-доступа к самому телефону или удалённому компьютеру. Управление Windows shell и процессами требует отдельного сопряжённого desktop companion; если он не подключён, сообщи о недоступности и не имитируй выполнение. ")
         append("Если нужного инструмента нет в основном каталоге, сначала вызови agent.cli_hub с command=find_tools и query, затем command=load_tool с точным toolId. Используй найденную схему и только затем вызывай инструмент. Не выдумывай shell-команды: CLI Hub поддерживает только перечисленные команды. ")
         append("Каталог инструментов:\n").append(catalog).append("\n")
@@ -672,7 +677,10 @@ internal class MegaAgentHarness(
             "agent.current_weather" to setOf("погода", "температура", "прогноз погоды"),
             "agent.current_local_time" to setOf("который час", "текущее время", "сегодняшняя дата"),
             "agent.memory_search" to setOf("вспомни", "найди в памяти", "что я говорил", "из прошлой беседы"),
-            "agent.plan_task" to setOf("составь план", "разбей на шаги", "план выполнения")
+            "agent.plan_task" to setOf("составь план", "разбей на шаги", "план выполнения"),
+            "agent.sandbox" to setOf("создай проект", "создай приложение", "исходный код", "файлы проекта", "проект android", "проект приложения", "android project"),
+            "agent.termux_setup" to setOf("термукс", "termux", "проверь сборочную среду", "настрой сборку", "установи android sdk", "локальный сборщик"),
+            "agent.termux_build" to setOf("апк", "apk", "собери apk", "собери апк", "создай apk", "создай апк", "собери приложение", "сборка приложения", "скомпилируй приложение", "android apk")
         )
     }
 
@@ -687,10 +695,17 @@ internal class MegaAgentHarness(
         else -> defaultMillis
     }
 
+    private fun isAndroidBuildIntent(text: String): Boolean = listOf(
+        "apk", "апк", "собери приложение", "собрать приложение", "создай приложение",
+        "создать приложение", "сборка приложения", "сборку приложения",
+        "скомпилируй приложение", "android app", "android application",
+        "android project", "gradle assemble"
+    ).any { it in text }
+
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
         return listOf(
-            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell", "bash", "termux", "термукс", "терминал", "gradle", "apk", "собери apk",
+            "model_info", "model info", "self_improve", "self_heal", "cli_hub", "cli hub", "agent_status", "статус агента", "состояние агента", "find_tools", "load_tool", "memory_search", "память", "вспомни", "найди в памяти", "sandbox", "песочница", "shell", "bash", "termux", "термукс", "терминал", "gradle", "apk", "апк", "собери apk", "собери апк", "создай апк", "создай apk", "создай приложение", "создать приложение", "сборка приложения",
             "информация о модели", "параметры модели", "самодиагностика", "самовосстановление", "самоулучшение", "вызови инструмент",
             "диагност", "почему", "медленно", "долго отвечает", "зависает", "тормозит", "не отвечает", "производительност",
             "найди", "поищи", "проверь", "открой", "перейди", "зайди", "скачай", "загрузи",
