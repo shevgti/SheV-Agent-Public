@@ -130,7 +130,7 @@ data class LocalModelUiState(
     val latestBuiltApkSha256: String? = null
 )
 
-/** Owns the native runtime for the Activity lifetime, not a recyclable Compose list item. */
+/** Owns chat/UI state; the native Bonsai backend is retained by BonsaiRuntimeForegroundService. */
 class LocalModelViewModel(application: Application) : AndroidViewModel(application) {
     private val store = ModelStore(application.applicationContext)
     private val bonsaiInstaller = BonsaiInstallManager(application.applicationContext)
