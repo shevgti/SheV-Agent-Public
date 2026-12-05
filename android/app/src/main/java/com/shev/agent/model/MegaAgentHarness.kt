@@ -703,12 +703,15 @@ internal class MegaAgentHarness(
         else -> defaultMillis
     }
 
-    private fun isAndroidBuildIntent(text: String): Boolean = listOf(
-        "apk", "апк", "собери приложение", "собрать приложение", "создай приложение",
-        "создать приложение", "сборка приложения", "сборку приложения",
-        "скомпилируй приложение", "android app", "android application",
-        "android project", "gradle assemble"
-    ).any { it in text }
+    private fun isAndroidBuildIntent(text: String): Boolean {
+        val normalized = text.lowercase()
+        return listOf(
+            "apk", "апк", "собери приложение", "собрать приложение", "создай приложение",
+            "создать приложение", "сборка приложения", "сборку приложения",
+            "скомпилируй приложение", "android app", "android application",
+            "android project", "gradle assemble"
+        ).any { it in normalized }
+    }
 
     private fun requiresToolEvidence(request: String): Boolean {
         val text = request.lowercase()
